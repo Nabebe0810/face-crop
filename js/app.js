@@ -439,5 +439,11 @@ initModels().then(() => { state.modelsOk = true; setStatus('準備ができま�
   .catch((e) => { console.error(e); setStatus('モデルの読み込みに失敗しました：' + e.message, true); });
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // 新しい版が入ったら 1 回だけ読み直す（古い版のまま使い続けないように）
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded && state.items.length === 0) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
 }
