@@ -157,6 +157,10 @@ function renderFace(it, f, i) {
     one.disabled = false;
   };
   row.appendChild(one);
+  const cp = document.createElement('button');
+  cp.className = 'ghost'; cp.textContent = 'コピー';
+  cp.onclick = () => copyFace(it, f, cp);
+  row.appendChild(cp);
   d.appendChild(row);
   const dim = document.createElement('div');
   dim.className = 'dim';
@@ -180,6 +184,35 @@ function actualRect(it, rect) {
 // ---------- 書き出し ----------
 function baseName(n) { return n.replace(/\.[^.]+$/, ''); }
 
+// 原寸の画素で切り抜いた PNG（クリップボードは PNG しか受け付けないブラウザが多い）
+async function cropPng(it, r) {
+  const bitmap = await createImageBitmap(it.file, { imageOrientation: 'from-image' });
+  const c = document.createElement('canvas');
+  c.width = r.w; c.height = r.h;
+  c.getContext('2d').drawImage(bitmap, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  bitmap.close();
+  return new Promise((res, rej) => c.toBlob((b) => b ? res(b) : rej(new Error('画像を作れませんでした')), 'image/png'));
+}
+
+async function copyFace(it, f, btn) {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+    setStatus('このブラウザは画像のコピーに対応していません。「保存」を使ってください。', true);
+    return;
+  }
+  btn.disabled = true;
+  try {
+    // Safari は操作の直後に write を呼ぶ必要があるので、画像は Promise のまま渡す
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': cropPng(it, f.rect) })]);
+    setStatus(`コピーしました（${f.rect.w}×${f.rect.h}px・PNG）。貼り付け先で Ctrl+V / ⌘V してください。`);
+    btn.textContent = 'コピー済み';
+    setTimeout(() => { btn.textContent = 'コピー'; }, 2000);
+  } catch (e) {
+    console.error(e);
+    setStatus('コピーできませんでした：' + (e.message || e), true);
+  }
+  btn.disabled = false;
+}
+
 async function exportFace(it, f, i) {
   const idx = it.faces.length > 1 ? `_${i + 1}` : '';
   if (it.jpeg) {
@@ -188,13 +221,7 @@ async function exportFace(it, f, i) {
     const out = await losslessCrop(bytes, plan.raw);
     return { blob: new Blob([out], { type: 'image/jpeg' }), name: `${baseName(it.name)}_face${idx}.jpg` };
   }
-  const bitmap = await createImageBitmap(it.file, { imageOrientation: 'from-image' });
-  const r = f.rect;
-  const c = document.createElement('canvas');
-  c.width = r.w; c.height = r.h;
-  c.getContext('2d').drawImage(bitmap, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
-  bitmap.close();
-  const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+  const blob = await cropPng(it, f.rect);
   return { blob, name: `${baseName(it.name)}_face${idx}.png` };
 }
 

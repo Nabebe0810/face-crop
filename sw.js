@@ -1,5 +1,5 @@
 // オフラインでも使えるよう、アプリの全ファイルを端末に保存する。
-const V = 'facecrop-v1';
+const V = 'facecrop-v2';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/detect.js', 'js/jpeg.js',
   'vendor/jszip.min.js', 'vendor/jpegtran.js', 'vendor/mediapipe/vision_bundle.mjs',
   'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm',
@@ -9,5 +9,9 @@ self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => 
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin || e.request.method !== 'GET') return; // X の画像などは触らない
-  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((r) => r || fetch(e.request)));
+  // 通信できるときは最新を取り（更新がすぐ届く）、できないときは保存した写しを使う
+  e.respondWith(fetch(e.request).then((r) => {
+    if (r.ok) { const c = r.clone(); caches.open(V).then((k) => k.put(e.request, c)); }
+    return r;
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });
