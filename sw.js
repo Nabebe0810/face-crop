@@ -1,5 +1,5 @@
 // オフラインでも使えるよう、アプリの全ファイルを端末に保存する。
-const V = 'facecrop-v2';
+const V = 'facecrop-v3';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/detect.js', 'js/jpeg.js',
   'vendor/jszip.min.js', 'vendor/jpegtran.js', 'vendor/mediapipe/vision_bundle.mjs',
   'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm',

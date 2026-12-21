@@ -175,6 +175,10 @@ export function decideRect(seg, face, W, H, opts = {}) {
   }
   let [x0, y0] = toI(hx0, hy0);
   let [x1] = toI(hx1 + 1, 0);
+  // 手・袖・ぬいぐるみなどが髪や装飾とつながって広がりすぎないよう、頭として妥当な幅と高さに抑える
+  x0 = Math.max(x0, fb.x + fw / 2 - fw * 1.0);
+  x1 = Math.min(x1, fb.x + fw / 2 + fw * 1.0);
+  y0 = Math.max(y0, fb.y - fh * 1.1);
   // 髪が取れなかったとき（坊主・帽子・分類の失敗）の最低限：額の上に顔の高さの 45%
   y0 = Math.min(y0, fb.y - fh * 0.45);
   x0 = Math.min(x0, fb.x - fw * 0.08);
