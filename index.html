@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>顔まわりトリミング</title>
+<meta name="description" content="写真から顔を自動で見つけ、髪を欠かさず衣装を入れずに顔まわりだけを切り抜きます。処理はすべて端末の中で行い、画像は送信しません。">
+<link rel="stylesheet" href="css/app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <h1>顔まわりトリミング</h1>
+  <p class="lead">X の画像を貼り付けると、顔と髪を残し、衣装が入らない範囲を自動で決めます。画像は外に送らず、この端末の中だけで処理します。</p>
+</header>
+
+<main>
+  <section class="controls">
+    <div class="drop" id="drop">
+      <div id="pasteBox" class="paste" contenteditable="true" aria-label="ここに貼り付け" inputmode="none"></div>
+      <strong>X の画像をコピーして、ここに貼り付け</strong>
+      <span class="sub">パソコン：画像を右クリック →「画像をコピー」→ このページで Ctrl+V（Mac は ⌘V）。続けて何枚でも貼れます。<br>
+      スマホ：画像を長押し →「コピー」→ 上の枠を長押し →「ペースト」。<br>
+      X の画像は、表示用の縮小版ではなく原寸の画像を取り直して使います。</span>
+      <label class="file-btn"><input type="file" id="files" accept="image/*,.heic,.heif" multiple hidden>保存済みの画像ファイルを選ぶ</label>
+    </div>
+    <div class="opts">
+      <label>縦横比
+        <select id="ratio">
+          <option value="">自動（自由）</option>
+          <option value="1">1:1</option>
+          <option value="0.75">3:4（縦長）</option>
+          <option value="0.8">4:5（縦長）</option>
+          <option value="0.6667">2:3（縦長）</option>
+        </select>
+      </label>
+      <label>余白 <input type="range" id="pad" min="0" max="30" value="6"> <output id="padOut">6%</output></label>
+    </div>
+    <div class="actions">
+      <button id="saveZip" disabled>選んだ顔を ZIP で保存</button>
+      <button id="saveDir" disabled hidden>フォルダに保存</button>
+      <button id="clear" class="ghost" disabled>すべて消す</button>
+    </div>
+    <p id="status" class="status" role="status">モデルを準備しています…</p>
+  </section>
+
+  <section id="list" class="list" aria-live="polite"></section>
+</main>
+
+<dialog id="editor">
+  <form method="dialog" class="ed-head">
+    <strong id="edTitle">範囲の調整</strong>
+    <span id="edSize" class="sub"></span>
+    <span class="sp"></span>
+    <label>縦横比
+      <select id="edRatio">
+        <option value="">自由</option>
+        <option value="1">1:1</option>
+        <option value="0.75">3:4</option>
+        <option value="0.8">4:5</option>
+        <option value="0.6667">2:3</option>
+      </select>
+    </label>
+    <button type="button" id="edAuto" class="ghost">自動に戻す</button>
+    <button value="cancel" class="ghost">取り消す</button>
+    <button value="ok" id="edOk">決定</button>
+  </form>
+  <div class="ed-stage" id="edStage">
+    <img id="edImg" alt="">
+    <div id="edBox" class="ed-box">
+      <i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i>
+      <i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i>
+    </div>
+    <div id="edReal" class="ed-real"></div>
+  </div>
+  <p class="sub ed-note">枠をドラッグで移動、角と辺で大きさを変えます。点線は保存される実際の範囲です（JPEG を再圧縮せずに切るため、左上が数 px 広がることがあります）。</p>
+</dialog>
+
+<footer class="foot">
+  <p>顔の検出：MediaPipe（Apache-2.0）／JPEG の無劣化切り抜き：libjpeg-turbo jpegtran（BSD 系）／ZIP：JSZip（MIT）。<a href="vendor/LICENSES.md">ライセンス</a></p>
+</footer>
+
+<script src="vendor/jszip.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
