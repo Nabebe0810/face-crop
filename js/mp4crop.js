@@ -1,6 +1,7 @@
 // MP4 / MOV の下側を、映像を再圧縮せずに切る。
 // H.264 / HEVC の設定（SPS）が持つ「表示範囲」と、MP4 側の寸法だけを書き換える。
 // 映像のデータは 1 ビットも変えないので画質は落ちない。その代わり、切った部分のデータはファイルに残る（表示されないだけ）。
+// 音を消すときは、音声トラックを外したうえで、音のデータも 0 で塗りつぶす（こちらは元に戻せない）。
 
 const CONTAINERS = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl', 'mvex', 'moof', 'traf']);
 const AVC = new Set(['avc1', 'avc3']);
@@ -43,6 +44,8 @@ function writeBox(x) {
   for (let i = 0; i < 4; i++) h[4 + i] = x.type.charCodeAt(i);
   return concat([h, body]);
 }
+const isTrack = (t, kind) => t.type === 'trak' && typeAt(kid(t, 'mdia', 'hdlr').body, 8) === kind;
+const trackId = (t) => { const b = kid(t, 'tkhd').body; return u32(b, b[0] === 1 ? 20 : 12); };
 const kid = (x, ...path) => path.reduce((p, t) => p?.kids?.find((k) => k.type === t), x);
 
 async function topLevel(file) {
@@ -199,7 +202,7 @@ export async function openMp4(file) {
   const m = top.find((x) => x.type === 'moov');
   if (!m) throw new Error('MP4 の動画ではないか、壊れています。');
   const moov = { type: 'moov', kids: parseBoxes(await read(file, m.start + m.head, m.end)) };
-  const trak = moov.kids.find((t) => t.type === 'trak' && typeAt(kid(t, 'mdia', 'hdlr').body, 8) === 'vide');
+  const trak = moov.kids.find((t) => isTrack(t, 'vide'));
   if (!trak) throw new Error('映像が入っていません。');
 
   const stsd = kid(trak, 'mdia', 'minf', 'stbl', 'stsd');
@@ -236,7 +239,7 @@ export async function openMp4(file) {
   const vertical = side === 3;
   const ftyp = top.find((x) => x.type === 'ftyp');
   const quicktime = !ftyp || typeAt(await read(file, ftyp.start + ftyp.head, ftyp.start + ftyp.head + 4), 0) === 'qt  ';
-  return { quicktime, file, top, moovAt: m, moov, trak, stsd, entries, spsList, hevc, lengthSize, off, side,
+  return { quicktime, file, top, moovAt: m, moov, trak, sound: moov.kids.filter((t) => isTrack(t, 'soun')), stsd, entries, spsList, hevc, lengthSize, off, side,
     width: vertical ? info.width : info.height, height: vertical ? info.height : info.width, // 画面で見た向き
     color: hevc ? null : missingColor(info), step: vertical ? info.uy : info.ux };
 }
@@ -266,8 +269,10 @@ async function* samples(info) {
       }
     }
   }
-  // 分割された MP4（画面録画やブラウザの録画）
-  const tk = kid(info.trak, 'tkhd').body, id = u32(tk, tk[0] === 1 ? 20 : 12);
+  yield* fragments(info, trackId(info.trak));
+}
+// 分割された MP4（画面録画やブラウザの録画）
+async function* fragments(info, id) {
   const trex = kid(info.moov, 'mvex')?.kids.find((k) => k.type === 'trex' && u32(k.body, 4) === id)?.body;
   for (const m of info.top.filter((x) => x.type === 'moof')) {
     let prevEnd = m.start;
@@ -333,17 +338,35 @@ async function findInlineSps(info, onProgress) {
   return patches;
 }
 
-// ---------- 書き出し ----------
-// 元のファイルの断片と差し替え分をつないだ Blob を返す（大きな動画でもメモリに載せない）
-export async function cropBottom(info, cut, onProgress) {
-  const { file, side, hevc, moovAt } = info;
-  cut = snapCut(info, cut);
-  if (!cut) throw new Error('切る範囲が 0 です。バーを上へ動かしてください。');
-  const patches = await findInlineSps(info, onProgress);
+// ---------- 音のデータの塗りつぶし ----------
+const ZERO = new Uint8Array(1 << 20);
+async function silence(info) {
+  const patches = [];
+  const wipe = (from, to) => {
+    for (let p = from; p < to; p += ZERO.length) {
+      const end = Math.min(to, p + ZERO.length);
+      patches.push({ start: p, end, bytes: ZERO.subarray(0, end - p) });
+    }
+  };
+  // 音のかたまりは、次のかたまり（どのトラックでも）か mdat の終わりまで。無圧縮の音は 1 件の大きさの書き方が
+  // まちまちなので、大きさの表は使わない
+  const chunks = (t) => kid(t, 'mdia', 'minf', 'stbl').kids.filter((c) => c.type === 'stco' || c.type === 'co64')
+    .flatMap(({ type, body }) => Array.from({ length: u32(body, 4) }, (_, i) => (type === 'co64' ? u64(body, 8 + i * 8) : u32(body, 8 + i * 4))));
+  const keep = new Set(info.moov.kids.filter((t) => t.type === 'trak' && !info.sound.includes(t)).flatMap(chunks));
+  const mine = new Set(info.sound.flatMap(chunks));
+  const all = [...new Set([...keep, ...mine])].sort((a, b) => a - b);
+  const mdat = info.top.filter((x) => x.type === 'mdat');
+  all.forEach((p, i) => {
+    const box = !keep.has(p) && mdat.find((x) => p >= x.start + x.head && p < x.end);
+    if (box) wipe(p, Math.min(box.end, all[i + 1] ?? box.end));
+  });
+  for (const t of info.sound) for await (const [p, n] of fragments(info, trackId(t))) wipe(p, p + n);
+  return patches;
+}
 
-  // moov を複製して書き換える（同じ動画で何度でもやり直せるように元は触らない）
-  const moov = structuredClone(info.moov);
-  const trak = moov.kids[info.moov.kids.indexOf(info.trak)];
+// ---------- 書き出し ----------
+function cropTrack(info, trak, cut) {
+  const { side, hevc } = info;
   const entries = info.entries.map((e) => {
     const fixed = e.fixed.slice(), at = side === 1 ? 24 : 26;
     view(fixed).setUint16(at, view(fixed).getUint16(at) - cut);
@@ -361,10 +384,39 @@ export async function cropBottom(info, cut, onProgress) {
 
   const tk = kid(trak, 'tkhd').body, v = view(tk), sizeAt = info.off + (side === 1 ? 36 : 40);
   v.setUint32(sizeAt, Math.round(v.getUint32(sizeAt) * (info.height - cut) / info.height));
+}
+function dropTracks(moov, gone) {
+  moov.kids = moov.kids.filter((k) => k.type !== 'trak' || !gone.has(trackId(k)));
+  const mvex = kid(moov, 'mvex');
+  if (mvex) mvex.kids = mvex.kids.filter((k) => k.type !== 'trex' || !gone.has(u32(k.body, 4)));
+  // 音のほうが長い動画では、全体の長さを残ったトラックに合わせる
+  const time = (b, o32, o64) => (b[0] === 1 ? u64(b, o64) : u32(b, o32));
+  const len = Math.max(...moov.kids.filter((k) => k.type === 'trak').map((t) => time(kid(t, 'tkhd').body, 20, 28)));
+  const mv = kid(moov, 'mvhd').body;
+  if (len > 0 && len < time(mv, 16, 24)) {
+    if (mv[0] === 1) view(mv).setBigUint64(24, BigInt(len)); else view(mv).setUint32(16, len);
+  }
+}
+
+// 元のファイルの断片と差し替え分をつないだ Blob を返す（大きな動画でもメモリに載せない）
+export async function rewrite(info, { cut = 0, mute = false }, onProgress) {
+  const { file, moovAt } = info;
+  cut = snapCut(info, cut);
+  mute &&= info.sound.length > 0;
+  if (!cut && !mute) throw new Error('変える所がありません。バーを上へ動かすか、「音を消して保存」を選んでください。');
+  const patches = cut ? await findInlineSps(info, (p) => onProgress?.(p / 2)) : [];
+  const gone = new Set(mute ? info.sound.map(trackId) : []); // 外すトラックの番号
+  if (mute) for (const p of await silence(info)) patches.push(p);
+
+  // moov を複製して書き換える（同じ動画で何度でもやり直せるように元は触らない）
+  const moov = structuredClone(info.moov);
+  const trak = moov.kids[info.moov.kids.indexOf(info.trak)];
+  if (cut) cropTrack(info, trak, cut);
+  if (mute) dropTracks(moov, gone);
 
   // moov が前にあると後ろの映像の位置がずれるので、位置の表を直す
   const delta = writeBox(moov).length - (moovAt.end - moovAt.start);
-  if (delta) {
+  if (delta || mute) {
     for (const t of moov.kids.filter((x) => x.type === 'trak')) {
       for (const c of kid(t, 'mdia', 'minf', 'stbl').kids) {
         if (c.type !== 'stco' && c.type !== 'co64') continue;
@@ -378,15 +430,18 @@ export async function cropBottom(info, cut, onProgress) {
         }
       }
     }
-    for (const m of info.top.filter((x) => (x.type === 'moof' || x.type === 'mfra') && x.start >= moovAt.end)) {
-      if (m.type === 'mfra') { // 頭出し用の索引。無くても再生できるので無効にする
+    for (const m of info.top.filter((x) => ['moof', 'mfra', 'sidx'].includes(x.type) && x.start >= moovAt.end)) {
+      if (m.type === 'sidx' && !gone.has(u32(await read(file, m.start + m.head, m.start + m.head + 8), 4))) continue;
+      if (m.type !== 'moof') { // 頭出し用の索引。無くても再生できるので無効にする
         patches.push({ start: m.start + 4, end: m.start + 8, bytes: new TextEncoder().encode('free') });
         continue;
       }
       const box = { type: 'moof', kids: parseBoxes(await read(file, m.start + m.head, m.end)) };
-      let hit = false;
+      let hit = false, dropped = false;
       for (const t of box.kids.filter((x) => x.type === 'traf')) {
         const h = kid(t, 'tfhd').body;
+        if (gone.has(u32(h, 4))) { t.type = 'free'; hit = dropped = true; continue; } // 長さは変えない（位置がずれない）
+        if (dropped && !(u32(h, 0) & 0x20001)) throw new Error('この MP4 の構造では音を消せません。'); // 位置が前の音声を基準にしている
         if (u32(h, 0) & 1) { view(h).setBigUint64(8, BigInt(u64(h, 8) + delta)); hit = true; }
       }
       if (hit) patches.push({ start: m.start + m.head, end: m.end, bytes: concat(box.kids.map(writeBox)) });
@@ -397,7 +452,24 @@ export async function cropBottom(info, cut, onProgress) {
 
   const parts = [];
   let o = 0;
-  for (const p of patches) { parts.push(file.slice(o, p.start), p.bytes); o = p.end; }
+  // 音の差し替えは 1 時間で 10 万か所を超える。Blob の部品が多すぎるとブラウザが固まるので、近い物は 8MB ごとにまとめる
+  for (let i = 0, j; i < patches.length; i = j) {
+    const from = patches[i].start, near = [];
+    let q = from;
+    for (j = i; j < patches.length && (j === i || patches[j].end - from <= 8 << 20); j++) {
+      if (patches[j].start < q || from < o) throw new Error('MP4 の構造を読めませんでした。');
+      q = patches[j].end;
+    }
+    const buf = j - i > 8 ? await read(file, from, q) : null;
+    let c = from;
+    for (const p of patches.slice(i, j)) {
+      near.push(buf ? buf.subarray(c - from, p.start - from) : file.slice(c, p.start), p.bytes);
+      c = p.end;
+    }
+    parts.push(file.slice(o, from), ...(buf ? [new Blob([concat(near)])] : near));
+    o = q;
+    onProgress?.(0.5 + o / file.size / 2);
+  }
   parts.push(file.slice(o));
-  return { blob: new Blob(parts, { type: file.type || 'video/mp4' }), width: info.width, height: info.height - cut, cut };
+  return { blob: new Blob(parts, { type: file.type || 'video/mp4' }), width: info.width, height: info.height - cut, cut, mute };
 }

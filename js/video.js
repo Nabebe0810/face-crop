@@ -1,9 +1,9 @@
-import { openMp4, cropBottom, snapCut } from './mp4crop.js';
+import { openMp4, rewrite, snapCut } from './mp4crop.js';
 
 const $ = (s) => document.querySelector(s);
 const video = $('#video');
 const PICK = 'showOpenFilePicker' in window; // 上書き保存ができるブラウザ（パソコンの Chrome・Edge）
-const cur = { info: null, handle: null, url: '', cut: 0, busy: false, seq: 0 };
+const cur = { info: null, handle: null, url: '', cut: 0, silent: false, busy: false, seq: 0 };
 
 function setStatus(t, err = false) { $('#status').textContent = t; $('#status').classList.toggle('err', err); }
 
@@ -39,8 +39,10 @@ async function open(file, handle) {
     $('#knob').setAttribute('aria-valuemax', info.height);
     $('#work').hidden = false;
     $('#work').scrollIntoView({ block: 'nearest' }); // 縦動画でもバーの下端が画面に入るように
-    setCut(0);
-    setStatus('バーを上へ動かして、切る位置を決めてください。');
+    $('#silent').disabled = !info.sound.length;
+    $('#silentText').textContent = info.sound.length ? '音を消して保存' : '音は入っていません';
+    setCut(0); setSilent(false);
+    setStatus('バーを上へ動かして、切る位置を決めてください。' + (info.sound.length ? '音だけを消すこともできます。' : ''));
     return true;
   } catch (e) {
     URL.revokeObjectURL(url);
@@ -81,8 +83,17 @@ function setCut(px) {
   $('#knob').setAttribute('aria-valuenow', cur.cut);
   $('#knob').setAttribute('aria-valuetext', `下から ${cur.cut} px`);
   $('#dim').textContent = cur.cut ? `${width} × ${height} → ${width} × ${height - cur.cut}` : `${width} × ${height}`;
-  $('#save').disabled = $('#download').disabled = !cur.cut || cur.busy;
+  setButtons();
 }
+function setButtons() { $('#save').disabled = $('#download').disabled = !(cur.cut || cur.silent) || cur.busy; }
+// 音を消して保存するときは、再生の音も止めて、保存される状態と揃える
+function setSilent(on) {
+  cur.silent = $('#silent').checked = on;
+  $('#mute').disabled = on || !cur.info.sound.length;
+  if ($('#mute').disabled) setMuted(true);
+  setButtons();
+}
+$('#silent').onchange = (e) => setSilent(e.target.checked);
 for (const el of [$('#bar'), $('#stage')]) {
   let grab = null; // つまみを掴んだ位置のずれ。掴んだ瞬間に飛ばないようにする
   const at = (e) => { const r = $('#bar').getBoundingClientRect(); return (r.bottom - e.clientY) / r.height * cur.info.height; };
@@ -111,7 +122,8 @@ $('#play').onclick = () => (video.paused ? video.play().catch(() => {}) : video.
 video.onplay = video.onpause = () => { $('#play').textContent = video.paused ? '再生' : '一時停止'; };
 video.ontimeupdate = () => { if (!video.paused) $('#seek').value = video.currentTime; };
 $('#seek').oninput = (e) => { video.pause(); video.currentTime = Number(e.target.value); };
-$('#mute').onclick = () => { video.muted = !video.muted; $('#mute').textContent = video.muted ? '音を出す' : '音を消す'; };
+function setMuted(on) { video.muted = on; $('#mute').textContent = on ? '音を出して再生' : '音なしで再生'; }
+$('#mute').onclick = () => setMuted(!video.muted);
 
 // ---------- 保存 ----------
 const seekTo = (v, t) => new Promise((ok, ng) => {
@@ -123,6 +135,7 @@ const seekTo = (v, t) => new Promise((ok, ng) => {
 async function verify(blob, out) {
   const BAD = '書き出した動画が元と一致しなかったため、保存していません。元のファイルは変わっていません。';
   const a = document.createElement('video'), b = document.createElement('video'), url = URL.createObjectURL(blob);
+  if (out.mute && (await openMp4(blob)).sound.length) throw new Error(BAD);
   a.muted = b.muted = true; a.playsInline = b.playsInline = true; a.preload = b.preload = 'auto';
   try {
     await Promise.all([loadVideo(a, cur.url), loadVideo(b, url)]);
@@ -132,7 +145,7 @@ async function verify(blob, out) {
       c.drawImage(v, 0, 0, v.videoWidth, h, 0, 0, W, H);
       return c.getImageData(0, 0, W, H).data;
     };
-    const dur = Number.isFinite(a.duration) ? a.duration : 0;
+    const dur = Math.min(...[a, b].map((v) => (Number.isFinite(v.duration) ? v.duration : 0))); // 音のほうが長いと、消した後は短くなる
     for (const t of [dur * 0.05, dur * 0.5, dur * 0.9]) {
       await Promise.all([seekTo(a, t), seekTo(b, t)]);
       if (Math.abs(b.videoWidth / b.videoHeight - a.videoWidth / (a.videoHeight * keep)) * b.videoHeight > 3) throw new Error(BAD);
@@ -152,17 +165,17 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 async function save(overwrite) {
-  if (!cur.info || !cur.cut || cur.busy) return;
-  const { info, handle, cut } = cur, name = info.file.name;
+  if (!cur.info || !(cur.cut || cur.silent) || cur.busy) return;
+  const { info, handle, cut, silent } = cur, name = info.file.name;
   cur.busy = true; video.pause();
-  $('#open').disabled = $('#cut').disabled = true;
+  $('#open').disabled = $('#cut').disabled = $('#silent').disabled = true;
   setCut(cut);
   let reopen = null;
   try {
     // 許可の確認は、ボタンを押した直後でないと出せない
     if (overwrite && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('上書きが許可されなかったため、保存していません。');
     setStatus('書き出しています…');
-    const out = await cropBottom(info, cut, (p) => setStatus(`書き出しています… ${Math.round(p * 100)}%`));
+    const out = await rewrite(info, { cut, mute: silent }, (p) => setStatus(`書き出しています… ${Math.round(p * 100)}%`));
     setStatus('書き出した動画を確かめています…');
     await verify(out.blob, out);
     if (overwrite) {
@@ -173,10 +186,10 @@ async function save(overwrite) {
       try { await w.write(out.blob); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; }
       reopen = await handle.getFile();
     } else download(out.blob, name);
-    setStatus(`${name} を${overwrite ? '上書き保存しました' : 'ダウンロードしました'}（${out.width} × ${out.height}）。`);
+    setStatus(`${name} を${overwrite ? '上書き保存しました' : 'ダウンロードしました'}（${out.width} × ${out.height}${out.mute ? '・音なし' : ''}）。`);
   } catch (e) { console.error(e); setStatus(e.message, true); }
   cur.busy = false;
-  $('#open').disabled = $('#cut').disabled = false;
+  $('#open').disabled = $('#cut').disabled = false; $('#silent').disabled = !info.sound.length;
   setCut(cut);
   if (reopen) { const msg = $('#status').textContent; if (await open(reopen, handle)) setStatus(msg); }
 }
