@@ -13,7 +13,7 @@
 <header class="top">
   <nav class="nav" aria-label="画像と動画の切り替え"><a href="./">画像<small>顔まわりを切り抜く</small></a><a href="video.html" aria-current="page">動画<small>下を切る・音を消す</small></a></nav>
   <h1>動画の下をトリミング・音を消す</h1>
-  <p class="lead">バーより上を残し、下を切り落とします。音だけを消すこともできます。再圧縮しないので画質は落ちません。動画は外に送らず、この端末の中だけで処理します。</p>
+  <p class="lead">バーより上を残し、下を切り落とします。音は基本で消します（チェックを外すと残ります）。再圧縮しないので画質は落ちません。動画は外に送らず、この端末の中だけで処理します。</p>
 </header>
 
 <main>
@@ -45,7 +45,7 @@
     </div>
     <div class="v-save">
       <label>下から切る量 <input type="number" id="cut" min="0" value="0" inputmode="numeric"> px</label>
-      <label class="v-silent"><input type="checkbox" id="silent"> <span id="silentText">音を消して保存</span></label>
+      <label class="v-silent"><input type="checkbox" id="silent" checked> <span id="silentText">音を消して保存</span></label>
       <button type="button" id="save" disabled>上書き保存</button>
       <button type="button" id="download" class="ghost" disabled>元を残してダウンロード</button>
     </div>

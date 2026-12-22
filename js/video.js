@@ -41,8 +41,9 @@ async function open(file, handle) {
     $('#work').scrollIntoView({ block: 'nearest' }); // 縦動画でもバーの下端が画面に入るように
     $('#silent').disabled = !info.sound.length;
     $('#silentText').textContent = info.sound.length ? '音を消して保存' : '音は入っていません';
-    setCut(0); setSilent(false);
-    setStatus('バーを上へ動かして、切る位置を決めてください。' + (info.sound.length ? '音だけを消すこともできます。' : ''));
+    $('#mute').disabled = !info.sound.length; setMuted(true);
+    setCut(0); setSilent(info.sound.length > 0); // 音は消すのが基本
+    setStatus('バーを上へ動かして、切る位置を決めてください。' + (info.sound.length ? '音は消して保存します（残すときはチェックを外す）。' : ''));
     return true;
   } catch (e) {
     URL.revokeObjectURL(url);
@@ -86,11 +87,9 @@ function setCut(px) {
   setButtons();
 }
 function setButtons() { $('#save').disabled = $('#download').disabled = !(cur.cut || cur.silent) || cur.busy; }
-// 音を消して保存するときは、再生の音も止めて、保存される状態と揃える
+// 保存の指定だけを変える。上書きすると音は戻せないので、消す前に聞いて確かめられるよう再生の音は別にする
 function setSilent(on) {
   cur.silent = $('#silent').checked = on;
-  $('#mute').disabled = on || !cur.info.sound.length;
-  if ($('#mute').disabled) setMuted(true);
   setButtons();
 }
 $('#silent').onchange = (e) => setSilent(e.target.checked);
