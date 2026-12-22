@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>動画の下をトリミング</title>
+<meta name="description" content="MP4 の動画の下側を、画質を落とさずに切り落として上書き保存します。処理はすべて端末の中で行い、動画は送信しません。">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/video.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <nav class="nav"><a href="./">顔まわりトリミング</a><a href="video.html" aria-current="page">動画の下をトリミング</a></nav>
+  <h1>動画の下をトリミング</h1>
+  <p class="lead">バーより上を残し、下を切り落とします。再圧縮しないので画質は落ちません。動画は外に送らず、この端末の中だけで処理します。</p>
+</header>
+
+<main>
+  <section class="controls">
+    <div class="drop" id="drop">
+      <strong>MP4 の動画をここにドラッグ</strong>
+      <button type="button" id="open">動画を選ぶ</button>
+      <input type="file" id="file" accept="video/mp4,video/quicktime,.mp4,.m4v,.mov" hidden>
+    </div>
+  </section>
+
+  <section id="work" class="work" hidden>
+    <p class="v-name"><strong id="name"></strong> <span id="dim" class="sub"></span></p>
+    <div class="v-row">
+      <div class="v-stage" id="stage">
+        <video id="video" playsinline muted loop preload="auto"></video>
+        <div class="v-shade" id="shade"></div>
+        <div class="v-line" id="line"></div>
+      </div>
+      <div class="v-bar" id="bar">
+        <div class="v-cut" id="cutFill"></div>
+        <div class="v-knob" id="knob" role="slider" tabindex="0" aria-orientation="vertical" aria-label="下から切る量" aria-valuemin="0"></div>
+      </div>
+    </div>
+    <div class="v-play">
+      <button type="button" id="play" class="ghost">再生</button>
+      <input type="range" id="seek" min="0" max="1" step="any" value="0" aria-label="再生位置">
+      <button type="button" id="mute" class="ghost">音を出す</button>
+    </div>
+    <div class="v-save">
+      <label>下から切る量 <input type="number" id="cut" min="0" value="0" inputmode="numeric"> px</label>
+      <button type="button" id="save" disabled>上書き保存</button>
+      <button type="button" id="download" class="ghost" disabled>元を残してダウンロード</button>
+    </div>
+    <p class="sub v-note">切った部分は表示されなくなりますが、データはファイルの中に残ります。見られて困る物を隠す用途には使わないでください。</p>
+  </section>
+  <p id="status" class="status v-status" role="status"></p>
+</main>
+
+<script type="module" src="js/video.js"></script>
+</body>
+</html>
