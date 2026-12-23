@@ -244,9 +244,9 @@ export async function openMp4(file) {
     color: hevc ? null : missingColor(info), step: vertical ? info.uy : info.ux };
 }
 
-// 下から切る量を、画質を落とさずに切れる単位（ふつう 2px）に揃える
-export function snapCut(info, px) {
-  const max = info.height - 32;
+// 切る量を、切れる単位（ふつう 2px）に揃える。other は反対側から切る量
+export function snapCut(info, px, other = 0) {
+  const max = info.height - 32 - other;
   return Math.max(0, Math.floor(Math.min(Math.round(px / info.step) * info.step, max) / info.step) * info.step);
 }
 

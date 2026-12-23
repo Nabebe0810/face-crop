@@ -3,7 +3,7 @@ import { openMp4, rewrite, snapCut } from './mp4crop.js';
 const $ = (s) => document.querySelector(s);
 const video = $('#video');
 const PICK = 'showOpenFilePicker' in window; // 上書き保存ができるブラウザ（パソコンの Chrome・Edge）
-const cur = { info: null, handle: null, url: '', cut: 0, silent: false, busy: false, seq: 0 };
+const cur = { info: null, handle: null, url: '', top: 0, cut: 0, silent: false, busy: false, seq: 0 };
 
 function setStatus(t, err = false) { $('#status').textContent = t; $('#status').classList.toggle('err', err); }
 
@@ -36,14 +36,14 @@ async function open(file, handle) {
     $('#download').hidden = !handle;
     $('#seek').max = Number.isFinite(video.duration) ? video.duration : 1;
     $('#seek').value = 0; $('#play').textContent = '再生';
-    $('#knob').setAttribute('aria-valuemax', info.height);
+    for (const k of ['#knob', '#topKnob']) $(k).setAttribute('aria-valuemax', info.height);
     $('#work').hidden = false;
     $('#work').scrollIntoView({ block: 'nearest' }); // 縦動画でもバーの下端が画面に入るように
     $('#silent').disabled = !info.sound.length;
     $('#silentText').textContent = info.sound.length ? '音を消して保存' : '音は入っていません';
     $('#mute').disabled = !info.sound.length; setMuted(true);
-    setCut(0); setSilent(info.sound.length > 0); // 音は消すのが基本
-    setStatus('バーを上へ動かして、切る位置を決めてください。' + (info.sound.length ? '音は消して保存します（残すときはチェックを外す）。' : ''));
+    setCrop(0, 0); setSilent(info.sound.length > 0); // 音は消すのが基本
+    setStatus('上下のつまみを動かして、残す範囲を決めてください。' + (info.sound.length ? '音は消して保存します（残すときはチェックを外す）。' : ''));
     return true;
   } catch (e) {
     URL.revokeObjectURL(url);
@@ -74,19 +74,27 @@ addEventListener('drop', async (e) => {
 });
 
 // ---------- バー ----------
-function setCut(px) {
+const EDGES = {
+  top: { knob: '#topKnob', line: '#topLine', shade: '#topShade', fill: '#topFill', input: '#top', from: 'top', other: 'cut', label: '上から' },
+  cut: { knob: '#knob', line: '#line', shade: '#shade', fill: '#cutFill', input: '#cut', from: 'bottom', other: 'top', label: '下から' },
+};
+function setEdge(edge, px) {
   if (!cur.info) return;
-  cur.cut = snapCut(cur.info, px);
-  const { height, width } = cur.info, pct = cur.cut / height * 100 + '%';
-  $('#shade').style.height = $('#cutFill').style.height = pct;
-  $('#line').style.bottom = $('#knob').style.bottom = pct;
-  $('#cut').value = cur.cut;
-  $('#knob').setAttribute('aria-valuenow', cur.cut);
-  $('#knob').setAttribute('aria-valuetext', `下から ${cur.cut} px`);
-  $('#dim').textContent = cur.cut ? `${width} × ${height} → ${width} × ${height - cur.cut}` : `${width} × ${height}`;
+  const E = EDGES[edge], { height, width } = cur.info;
+  const v = cur[edge] = snapCut(cur.info, px, cur[E.other]), pct = v / height * 100 + '%';
+  $(E.shade).style.height = $(E.fill).style.height = pct;
+  $(E.line).style[E.from] = $(E.knob).style[E.from] = pct;
+  $(E.input).value = v;
+  $(E.knob).setAttribute('aria-valuenow', v);
+  $(E.knob).setAttribute('aria-valuetext', `${E.label} ${v} px`);
+  const left = height - cur.top - cur.cut;
+  $('#dim').textContent = left < height ? `${width} × ${height} → ${width} × ${left}` : `${width} × ${height}`;
+  $('#topNote').hidden = !cur.top;
+  $('#cutNote').hidden = !!cur.top;
   setButtons();
 }
-function setButtons() { $('#save').disabled = $('#download').disabled = !(cur.cut || cur.silent) || cur.busy; }
+function setCrop(top, cut) { cur.top = cur.cut = 0; setEdge('top', top); setEdge('cut', cut); }
+function setButtons() { $('#save').disabled = $('#download').disabled = !(cur.top || cur.cut || cur.silent) || cur.busy; }
 // 保存の指定だけを変える。上書きすると音は戻せないので、消す前に聞いて確かめられるよう再生の音は別にする
 function setSilent(on) {
   cur.silent = $('#silent').checked = on;
@@ -94,27 +102,37 @@ function setSilent(on) {
 }
 $('#silent').onchange = (e) => setSilent(e.target.checked);
 for (const el of [$('#bar'), $('#stage')]) {
-  let grab = null; // つまみを掴んだ位置のずれ。掴んだ瞬間に飛ばないようにする
-  const at = (e) => { const r = $('#bar').getBoundingClientRect(); return (r.bottom - e.clientY) / r.height * cur.info.height; };
+  let grab = null, edge = 'cut'; // grab：つまみを掴んだ位置のずれ。掴んだ瞬間に飛ばないようにする
+  const at = (e, side) => {
+    const r = $('#bar').getBoundingClientRect();
+    return (side === 'top' ? e.clientY - r.top : r.bottom - e.clientY) / r.height * cur.info.height;
+  };
   el.addEventListener('pointerdown', (e) => {
     if (e.button || !cur.info || cur.busy) return;
     e.preventDefault(); el.setPointerCapture(e.pointerId);
-    $('#knob').focus({ preventScroll: true });
-    grab = e.target.id === 'knob' ? cur.cut - at(e) : 0;
-    setCut(at(e) + grab);
+    const knob = Object.keys(EDGES).find((k) => EDGES[k].knob === '#' + e.target.id);
+    // つまみ以外を押したときは、近いほうの線を動かす
+    edge = knob || (Math.abs(at(e, 'top') - cur.top) < Math.abs(at(e, 'cut') - cur.cut) ? 'top' : 'cut');
+    $(EDGES[edge].knob).focus({ preventScroll: true });
+    grab = knob ? cur[edge] - at(e, edge) : 0;
+    setEdge(edge, at(e, edge) + grab);
   });
-  el.addEventListener('pointermove', (e) => { if (grab !== null) setCut(at(e) + grab); });
+  el.addEventListener('pointermove', (e) => { if (grab !== null) setEdge(edge, at(e, edge) + grab); });
   for (const t of ['pointerup', 'pointercancel']) el.addEventListener(t, () => { grab = null; });
 }
-$('#knob').onkeydown = (e) => {
-  if (!cur.info || cur.busy) return;
-  const s = cur.info.step, d = { ArrowUp: s, ArrowRight: s, ArrowDown: -s, ArrowLeft: -s, PageUp: s * 20, PageDown: -s * 20 }[e.key];
-  if (d) setCut(cur.cut + d);
-  else if (e.key === 'Home') setCut(0);
-  else return;
-  e.preventDefault();
-};
-$('#cut').onchange = (e) => setCut(Number(e.target.value) || 0);
+for (const [edge, E] of Object.entries(EDGES)) {
+  $(E.knob).onkeydown = (e) => {
+    if (!cur.info || cur.busy) return;
+    // 上下の矢印は、つまみが画面で動く向きに合わせる
+    const s = cur.info.step, up = edge === 'top' ? -s : s;
+    const d = { ArrowUp: up, ArrowRight: s, ArrowDown: -up, ArrowLeft: -s, PageUp: up * 20, PageDown: -up * 20 }[e.key];
+    if (d) setEdge(edge, cur[edge] + d);
+    else if (e.key === 'Home') setEdge(edge, 0);
+    else return;
+    e.preventDefault();
+  };
+  $(E.input).onchange = (e) => setEdge(edge, Number(e.target.value) || 0);
+}
 
 // ---------- 再生 ----------
 $('#play').onclick = () => (video.paused ? video.play().catch(() => {}) : video.pause());
@@ -130,7 +148,7 @@ const seekTo = (v, t) => new Promise((ok, ng) => {
   v.onseeked = () => { clearTimeout(timer); v.onseeked = null; ok(); };
   v.currentTime = t;
 });
-// 上書きの前に、書き出した動画を実際に開き、大きさと絵が元の上側と同じかを確かめる
+// 上書きの前に、書き出した動画を実際に開き、大きさと絵が元の残す範囲と同じかを確かめる
 async function verify(blob, out) {
   const BAD = '書き出した動画が元と一致しなかったため、保存していません。元のファイルは変わっていません。';
   const a = document.createElement('video'), b = document.createElement('video'), url = URL.createObjectURL(blob);
@@ -138,20 +156,24 @@ async function verify(blob, out) {
   a.muted = b.muted = true; a.playsInline = b.playsInline = true; a.preload = b.preload = 'auto';
   try {
     await Promise.all([loadVideo(a, cur.url), loadVideo(b, url)]);
-    const keep = out.height / cur.info.height, W = 96, H = 96;
-    const shot = (v, h) => {
+    const keep = out.height / cur.info.height, from = out.top / cur.info.height, W = 96, H = 96;
+    const shot = (v, y, h) => {
       const c = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
-      c.drawImage(v, 0, 0, v.videoWidth, h, 0, 0, W, H);
+      c.drawImage(v, 0, y, v.videoWidth, h, 0, 0, W, H);
       return c.getImageData(0, 0, W, H).data;
     };
     const dur = Math.min(...[a, b].map((v) => (Number.isFinite(v.duration) ? v.duration : 0))); // 音のほうが長いと、消した後は短くなる
-    for (const t of [dur * 0.05, dur * 0.5, dur * 0.9]) {
+    const differs = async (t) => {
       await Promise.all([seekTo(a, t), seekTo(b, t)]);
       if (Math.abs(b.videoWidth / b.videoHeight - a.videoWidth / (a.videoHeight * keep)) * b.videoHeight > 3) throw new Error(BAD);
-      const x = shot(a, a.videoHeight * keep), y = shot(b, b.videoHeight);
+      const x = shot(a, a.videoHeight * from, a.videoHeight * keep), y = shot(b, 0, b.videoHeight);
       let d = 0;
       for (let i = 0; i < x.length; i++) d += Math.abs(x[i] - y[i]);
-      if (d / x.length > 4) throw new Error(BAD);
+      return d / x.length > 4;
+    };
+    for (const t of [dur * 0.05, dur * 0.5, dur * 0.9]) {
+      // 書き直すと時刻がごくわずかに丸まる。コマの境目ちょうどで隣のコマと比べてしまったときは、少しずらして見直す
+      if (await differs(t) && !(out.reencoded && !await differs(t + 0.008))) throw new Error(BAD);
     }
   } finally {
     for (const v of [a, b]) { v.onseeked = null; v.removeAttribute('src'); v.load(); }
@@ -164,17 +186,20 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 async function save(overwrite) {
-  if (!cur.info || !(cur.cut || cur.silent) || cur.busy) return;
-  const { info, handle, cut, silent } = cur, name = info.file.name;
+  if (!cur.info || !(cur.top || cur.cut || cur.silent) || cur.busy) return;
+  const { info, handle, top, cut, silent } = cur, name = info.file.name;
   cur.busy = true; video.pause();
-  $('#open').disabled = $('#cut').disabled = $('#silent').disabled = true;
-  setCut(cut);
+  $('#open').disabled = $('#top').disabled = $('#cut').disabled = $('#silent').disabled = true;
+  setButtons();
   let reopen = null;
   try {
     // 許可の確認は、ボタンを押した直後でないと出せない
     if (overwrite && await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('上書きが許可されなかったため、保存していません。');
     setStatus('書き出しています…');
-    const out = await rewrite(info, { cut, mute: silent }, (p) => setStatus(`書き出しています… ${Math.round(p * 100)}%`));
+    const progress = (p) => setStatus(`書き出しています… ${Math.round(p * 100)}%`);
+    // 上を切るときだけ映像を書き直す。部品が大きいので、使うときに読み込む
+    const out = top ? await (await import('./reencode.js')).reencode(info, { top, cut, mute: silent }, progress)
+      : { top: 0, ...await rewrite(info, { cut, mute: silent }, progress) };
     setStatus('書き出した動画を確かめています…');
     await verify(out.blob, out);
     if (overwrite) {
@@ -188,8 +213,8 @@ async function save(overwrite) {
     setStatus(`${name} を${overwrite ? '上書き保存しました' : 'ダウンロードしました'}（${out.width} × ${out.height}${out.mute ? '・音なし' : ''}）。`);
   } catch (e) { console.error(e); setStatus(e.message, true); }
   cur.busy = false;
-  $('#open').disabled = $('#cut').disabled = false; $('#silent').disabled = !info.sound.length;
-  setCut(cut);
+  $('#open').disabled = $('#top').disabled = $('#cut').disabled = false; $('#silent').disabled = !info.sound.length;
+  setButtons();
   if (reopen) { const msg = $('#status').textContent; if (await open(reopen, handle)) setStatus(msg); }
 }
 $('#save').onclick = () => save(!!cur.handle);
