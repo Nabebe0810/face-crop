@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
       - name: 道具の取得と照合
@@ -41,7 +41,7 @@ jobs:
           if (-not (Test-Path $lnk) -or -not (Auto)) { throw '自動の起動が登録されていません' }
           Api autostart '{"on":false}'
           if ((Test-Path $lnk) -or (Auto)) { throw '自動の起動を止められません' }
-          Start-Process cmd -ArgumentList '/c', 'download.bat' -Wait
+          (Start-Process cmd -ArgumentList '/c', 'download.bat' -PassThru).WaitForExit(60000) | Out-Null
           if ((Test-Path $lnk) -or (Auto)) { throw '止めたのに、もう一度開くと登録されました' }
           Api autostart '{"on":true}'
           if (-not (Test-Path $lnk)) { throw '自動の起動を戻せません' }
