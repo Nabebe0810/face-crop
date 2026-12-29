@@ -8,7 +8,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
       - name: 道具の取得と照合
@@ -35,7 +35,26 @@ jobs:
             $last = $id
             "${n} 回目 OK"
           }
-          Invoke-RestMethod http://127.0.0.1:8765/api/quit -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body '{}' | Out-Null
+          function Api($p, $b) { Invoke-RestMethod "http://127.0.0.1:8765/api/$p" -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body $b | Out-Null }
+          function Auto { (Invoke-RestMethod http://127.0.0.1:8765/api/jobs).autostart }
+          $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'face-crop-downloader.lnk'
+          if (-not (Test-Path $lnk) -or -not (Auto)) { throw '自動の起動が登録されていません' }
+          Api autostart '{"on":false}'
+          if ((Test-Path $lnk) -or (Auto)) { throw '自動の起動を止められません' }
+          (Start-Process cmd -ArgumentList '/c', 'download.bat' -PassThru).WaitForExit(60000) | Out-Null
+          if ((Test-Path $lnk) -or (Auto)) { throw '止めたのに、もう一度開くと登録されました' }
+          Api autostart '{"on":true}'
+          if (-not (Test-Path $lnk)) { throw '自動の起動を戻せません' }
+          Api quit '{}'
           Start-Sleep 2
           if (Up) { throw '終了しませんでした' }
           '終了 OK'
+          # 展開したフォルダが無くなっても、起動時の近道から動くか
+          Rename-Item downloader downloader-gone
+          Invoke-Item $lnk
+          foreach ($i in 1..40) { Start-Sleep 1; if (Up) { break } }
+          if (-not (Up)) { throw '自動の起動で動きません' }
+          $page = Invoke-WebRequest http://127.0.0.1:8765/download.html -UseBasicParsing
+          if ($page.StatusCode -ne 200) { throw '画面を開けません' }
+          '自動の起動 OK'
+          Api quit '{}'

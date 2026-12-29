@@ -44,15 +44,20 @@ MP4・MOV を開き、右のバーのつまみ（または映像の上の線）�
 ## URL から動画を保存する（`download.html`・Windows）
 YouTube・X・ニコニコ動画・TikTok など、[yt-dlp が対応するサイト](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)の動画を、URL を貼るだけで PC に保存する。GitHub Pages だけでは動かず、PC の中で動く小さなツール（`downloader/`）が要る。公開のサーバー・有料の API は使わない。
 
-1. リポジトリの ZIP を展開し、`download.bat` をダブルクリックする。初回だけ yt-dlp・FFmpeg・Deno を公式の配布元から取り、SHA-256 を照合する（置き場所は `%LOCALAPPDATA%\face-crop-downloader`。管理者の権限は不要）。
-2. 開いた画面に URL を貼ると、すぐ始まる。保存先は `ダウンロード\保存した動画`。
-3. 起動が済むと黒い窓は自動で閉じ、ツールは見えない所で動き続ける。終わらせるときは画面の「ツールを終了」を押す（3 時間使わなければ自分で終わる）。うまく動かないときの記録は `%LOCALAPPDATA%\face-crop-downloader\server-error.log`。
+最初の 1 回だけ：リポジトリの ZIP を展開し、`download.bat` をダブルクリックする。yt-dlp・FFmpeg・Deno を公式の配布元から取り、SHA-256 を照合する。ツール一式も `%LOCALAPPDATA%\face-crop-downloader` に写すので、展開したフォルダは消してよい（管理者の権限は不要）。
 
+次からは：公開ページの「保存」か `http://127.0.0.1:8765/download.html` を開き、URL を貼る。保存先は `ダウンロード\保存した動画`。
+
+- **自動の起動**：PC の起動時に裏で動く（スタートアップに近道を置く）。画面のチェックか、タスク マネージャーの「スタートアップ アプリ」で止められる。止めたときは、使う前に `download.bat` を開く（3 時間使わなければ自分で終わる）。
+- **公開ページとのつながり**：公開ページは PC のツールが動いているかだけを聞き、動いていれば PC の中の画面に切り替える。Chrome・Edge は初回に「ローカル ネットワーク」などの許可を求める。保存の操作は PC の中の画面からしか受けない。
+- **最新にする**：yt-dlp は起動のときと 1 日 1 回、自動で最新にする。画面やツールそのものは、ZIP を取り直して `download.bat` を開くと新しくなる。
+- **元に戻す**：画面で自動の起動をオフにして「ツールを終了」を押し、`%LOCALAPPDATA%\face-crop-downloader` を消す。保存した動画は残る。
+- **うまく動かないときの記録**：`%LOCALAPPDATA%\face-crop-downloader\server-error.log`。
 - **画質**：「最高画質」は、サイトが配る中でいちばん良い映像と音声を選び、再圧縮せずに 1 つのファイルに入れる。形式は動画しだいで MP4・MKV・WebM。「編集しやすい MP4」は H.264 を優先する（これも再圧縮なし。解像度は下がることがある）。保存した後に実際の解像度と形式を表示し、サイトにもっと上の解像度があれば知らせる。
 - **ログインが要る動画**：Firefox でそのサイトにログインし、「Firefox のログインを使う」をオンにする。Windows の Chrome・Edge はログイン情報を外のソフトに渡さない作りなので選べない。2026-12-29 の確認では Vimeo と Reddit がログインを求めた。YouTube も回線しだいで求める。自動の取得を嫌うサイトでは、アカウントが制限されるおそれがある。
 - **bilibili**：言語別（`/ja/`）・スマホ用の URL は yt-dlp の専用の読み取りに合わないので、標準の URL に直してから渡す。データセンターの回線からは HTTP 412 で拒まれる。ログインしないと上の画質が出ないことがあり、そのときは画面で知らせる。
 - **保存できないもの**：DRM で保護された動画（Netflix・Amazon プライムビデオなど）、配信中のライブ。1 つの URL に動画が 21 本以上あるときは先頭の 20 本だけ。
-- **動かなくなったら**：サイトの仕様変更が多い。`download.bat` を開き直すと yt-dlp が最新（nightly）になる。
+- **動かなくなったら**：サイトの仕様変更が多い。`download.bat` を開き直すと yt-dlp がすぐ最新（nightly）になる。
 - **安全**：`127.0.0.1` だけで待ち受け、ほかのサイトのページからの操作は断る。
 - **確認**：`node tests/download.mjs --ui`（yt-dlp・FFmpeg・Playwright が要る）。Windows での起動は GitHub Actions（`.github/workflows/download.yml`）で確かめる。
 

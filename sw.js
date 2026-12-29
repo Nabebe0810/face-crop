@@ -1,5 +1,5 @@
 // オフラインでも使えるよう、アプリの全ファイルを端末に保存する。
-const V = 'facecrop-v8';
+const V = 'facecrop-v9';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/detect.js', 'js/jpeg.js',
   'video.html', 'css/video.css', 'js/video.js', 'js/mp4crop.js', 'js/reencode.js', 'vendor/mediabunny.min.mjs',
   'download.html', 'css/download.css', 'js/download.js',

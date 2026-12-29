@@ -101,6 +101,13 @@ try {
   check('別の宛先名を断る', (await get('/api/jobs', { Host: 'evil.example' })) === 403);
   check('公開しないファイルを配らない', (await Promise.all(['/.git/config', '/js/../.git/config', '/downloader/server.mjs', '/js/%2e%2e/README.md'].map((p) => get(p, { Host: `127.0.0.1:${port}` })))).every((s) => s === 404));
 
+  const pages = 'https://nabebe0810.github.io';
+  const hello = async (p, o) => (await fetch(base + p, { headers: { Origin: o } })).headers;
+  check('動いているかの確認は、公開ページにだけ答える', (await hello('/api/hello', pages)).get('access-control-allow-origin') === pages
+    && !(await hello('/api/hello', 'https://example.com')).get('access-control-allow-origin') && !(await hello('/api/jobs', pages)).get('access-control-allow-origin'));
+  check('公開ページからでも、保存などの操作は断る', (await Promise.all(['jobs', 'quit', 'open', 'autostart', 'cancel'].map((x) => post(`/api/${x}`, { text: src }, { Origin: pages })))).every((r) => r.status === 403));
+  check('ほかのサイトの枠の中に表示させない', (await hello('/download.html', base)).get('x-frame-options') === 'DENY');
+
   if (process.argv.includes('--ui')) {
     const { chromium } = createRequire(import.meta.url)('playwright');
     const b = await chromium.launch();
@@ -120,11 +127,37 @@ try {
     await p.setViewportSize({ width: 375, height: 800 });
     check('画面：スマホ幅で横にはみ出さない', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     for (const u of ['index.html', 'video.html']) { await p.goto(`${base}/${u}`); check(`画面：${u} も開く`, await p.locator('.nav a').count() === 3 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+    // 公開ページ（中身は手元のファイル）を開く。許可があり、ツールが動いていれば、貼れる画面に切り替わるか
+    const visit = async (allow, origin = pages) => {
+      const c = await b.newContext();
+      if (allow) await c.grantPermissions(['local-network-access']);
+      await c.route(`${origin}/**`, (r) => {
+        const f = path.join(root, new URL(r.request().url()).pathname.replace('/face-crop/', ''));
+        const type = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }[path.extname(f)];
+        return fs.existsSync(f) ? r.fulfill({ contentType: type, body: fs.readFileSync(f, 'utf8').replaceAll('http://127.0.0.1:8765', base) }) : r.fulfill({ status: 404 });
+      });
+      const q = await c.newPage();
+      await q.goto(`${origin}/face-crop/download.html?url=https%3A%2F%2Fexample.com%2Fv`);
+      await q.waitForSelector('#app:not([hidden]), #setup:not([hidden])', { timeout: 10000 }).catch(() => {});
+      await sleep(800);
+      const r = { url: q.url(), app: await q.isVisible('#app'), setup: await q.isVisible('#setup'), box: await q.inputValue('#urls'), link: await q.getAttribute('#local', 'href') };
+      await c.close();
+      return r;
+    };
+    let v = await visit(true);
+    check('公開ページ：貼れる画面に切り替わる', v.url.startsWith(base) && v.app && v.box === 'https://example.com/v', JSON.stringify(v));
+    v = await visit(true, 'https://example.com');
+    check('公開ページ：ほかのサイトからは切り替わらない', v.setup && !v.url.startsWith(base), v.url);
     await p.goto(`${base}/download.html`);
+    check('画面：切り替えられない環境では、自動の起動の欄を出さない', !(await p.isVisible('#autoBox')));
+    await p.click('#other summary');
+    check('画面：別の PC での準備の案内を見られる', await p.isVisible('#other .d-steps'));
     await p.click('#quit');
     await p.waitForFunction(() => document.querySelector('#status').textContent.startsWith('ツールを終了しました'));
     await sleep(800);
     check('画面：ツールを終了', !(await list().catch(() => null)));
+    v = await visit(true);
+    check('公開ページ：止まっているときは準備の案内を出す', v.setup && !v.app && v.url.startsWith(pages) && v.link.includes('?url='), JSON.stringify(v));
     check('画面：エラーなし', !errs.length, errs.join(' / '));
     await b.close();
   }

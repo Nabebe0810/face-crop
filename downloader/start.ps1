@@ -1,6 +1,7 @@
 ﻿# 動画の保存ツールを起動する。必要な道具が無ければ公式の配布元から取り、SHA-256 を照合してから使う。
 # 置き場所：%LOCALAPPDATA%\face-crop-downloader（消せば元に戻る。管理者の権限は要らない）
-param([switch]$SetupOnly)
+# -Auto：PC の起動時の裏での起動（画面は開かない）。-Autostart on/off：その自動の起動の切り替え
+param([switch]$SetupOnly, [switch]$Auto, [ValidateSet('', 'on', 'off')][string]$Autostart = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
@@ -8,7 +9,28 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $base = Join-Path $env:LOCALAPPDATA 'face-crop-downloader'
 $bin = Join-Path $base 'bin'
 $tmp = Join-Path $base 'tmp'
+$app = Join-Path $base 'app'
 $gh = 'https://github.com'
+$flag = Join-Path $base 'autostart.txt'
+$link = Join-Path ([Environment]::GetFolderPath('Startup')) 'face-crop-downloader.lnk'
+
+# Windows の「スタートアップ」に近道を置く・消す（タスク マネージャーの「スタートアップ アプリ」からも止められる）
+function Set-Autostart($on) {
+  if ($on) {
+    New-Item -ItemType Directory -Force (Split-Path $link) | Out-Null
+    $l = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $l.TargetPath = Join-Path $PSHOME 'powershell.exe'
+    $l.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $app 'downloader\start.ps1')`" -Auto"
+    $l.WorkingDirectory = $base
+    $l.WindowStyle = 7
+    $l.Description = 'URL から動画を保存するツール'
+    $l.Save()
+    Set-Content $flag 'on' -Encoding ASCII
+  } else {
+    if (Test-Path $link) { Remove-Item $link -Force }
+    Set-Content $flag 'off' -Encoding ASCII
+  }
+}
 
 function Get-Url($url, $out) {
   & curl.exe -fsSL --retry 3 --connect-timeout 20 -o $out $url
@@ -45,9 +67,12 @@ $site = 'http://127.0.0.1:8765'
 function Get-Running { try { return Invoke-RestMethod "$site/api/jobs" -TimeoutSec 3 } catch { return $null } }
 
 try {
+  if ($Autostart) { Set-Autostart ($Autostart -eq 'on'); exit 0 }
+
   # 起動したままなら、保存の途中は画面を開くだけにする。途中でなければ終わらせ、新しい版で始め直す
   $now = Get-Running
   if ($now -and $now.app -eq 'face-crop-downloader' -and -not $SetupOnly) {
+    if ($Auto) { exit 0 }
     if (@($now.jobs | Where-Object { $_.state -in 'waiting', 'running' }).Count) {
       if (-not $env:FC_NO_BROWSER) { Start-Process "$site/download.html" }
       exit 0
@@ -84,13 +109,25 @@ try {
     $ErrorActionPreference = 'Stop'
   }
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+  # 展開したフォルダを消しても動くよう、決まった場所に写して、そこから動かす
+  $root = Split-Path $PSScriptRoot
+  if ($root -ne $app) {
+    & robocopy.exe $root $app /MIR /XD .git .github tests /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw 'ツールを写せませんでした' }
+  }
   if ($SetupOnly) { Write-Host '準備ができました'; exit 0 }
+
+  # 初回は自動の起動をオンにする。画面でオフにしたら、その後もオフのまま
+  if (-not $Auto -and -not ((Test-Path $flag) -and (Get-Content $flag -TotalCount 1) -eq 'off')) { Set-Autostart $true }
 
   # 本体は画面を出さずに動かす。この窓を閉じても止まらない（終わらせるのは保存の画面の「ツールを終了」）
   $env:FC_BIN = $bin
+  $env:FC_BASE = $base
+  if ($Auto) { $env:FC_NO_BROWSER = '1' }
   $log = Join-Path $base 'server.log'
   $err = Join-Path $base 'server-error.log'
-  $server = Join-Path $PSScriptRoot 'server.mjs'
+  $server = Join-Path $app 'downloader\server.mjs'
   $p = Start-Process $deno -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError $err -ArgumentList "run --quiet --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write --allow-env --allow-sys --allow-run `"$server`""
   $ok = $false
   foreach ($i in 1..60) {

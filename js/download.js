@@ -80,15 +80,46 @@ async function add(text) {
   return act('/api/jobs', { text, mode: $('#mode').value, firefox: $('#firefox').checked });
 }
 
+// 公開ページで開いたとき。PC のツールが動いていれば、その画面に切り替える（保存の操作は PC の中の画面だけで受ける）
+const LOCAL = 'http://127.0.0.1:8765';
+let asking = false;
+async function toLocal() {
+  if (asking) return;
+  asking = true;
+  try {
+    const r = await fetch(`${LOCAL}/api/hello`, { cache: 'no-store', credentials: 'omit' });
+    if ((await r.json()).app === 'face-crop-downloader') location.replace(`${LOCAL}/download.html${location.search}`);
+  } catch { /* 動いていないか、ブラウザで許可されていない */ }
+  asking = false;
+}
+
 async function start() {
-  const s = await fetch('/api/jobs', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (s?.app !== 'face-crop-downloader') { $('#setup').hidden = false; return; }
+  const own = location.origin === LOCAL || /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+  const s = own && await fetch('/api/jobs', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (s?.app !== 'face-crop-downloader') {
+    $('#local').href += location.search;
+    setTimeout(() => { $('#setup').hidden = false; }, 600); // 切り替わるときに案内を一瞬出さない
+    toLocal();
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) toLocal(); }); // 準備を終えて戻ってきたとき
+    return;
+  }
   $('#app').hidden = false;
+  $('#other').append($('.d-steps').cloneNode(true)); // 準備の案内は、済んだ PC でも見られるように残す
   $('#mode').value = localStorage.getItem('dl-mode') === 'h264' ? 'h264' : 'best';
   const help = () => { $('#modeHelp').textContent = HELP[$('#mode').value]; };
   $('#mode').onchange = () => { localStorage.setItem('dl-mode', $('#mode').value); help(); };
   help();
   $('#open').onclick = () => act('/api/open', {});
+  $('#autoBox').hidden = s.autostart === null || s.autostart === undefined;
+  $('#auto').checked = !!s.autostart;
+  $('#auto').onchange = async () => {
+    const on = $('#auto').checked;
+    $('#auto').disabled = true;
+    setStatus('切り替えています');
+    if (await act('/api/autostart', { on })) setStatus(on ? '次の PC の起動から、裏で自動で動きます。' : '自動の起動を止めました。');
+    else $('#auto').checked = !on;
+    $('#auto').disabled = false;
+  };
   let armed; // 保存の途中で終了を押したときは、もう一度押すまで終わらせない
   $('#quit').onclick = async () => {
     if (!armed && document.querySelector('.d-job progress')) {
@@ -99,7 +130,8 @@ async function start() {
     ended = true;
     await api('/api/quit', {}).catch(() => {});
     $('#form').hidden = $('#quit').hidden = $('#open').hidden = true;
-    setStatus('ツールを終了しました。また使うときは download.bat を開いてください。');
+    $('#autoBox').hidden = true;
+    setStatus(`ツールを終了しました。また使うときは download.bat を開いてください。${$('#auto').checked ? '次に PC を起動したときは自動で動きます。' : ''}`);
   };
   const box = $('#urls');
   const submit = async () => { if (await add(box.value)) box.value = ''; };
