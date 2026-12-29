@@ -89,6 +89,12 @@ try {
   j = (await list())[0];
   check('中止', j.state === 'canceled' && j.progress === null);
 
+  const bv = 'https://www.bilibili.com/video/BV13x41117TL';
+  await post('/api/jobs', { text: `${src}/slow.mp4 ${src}/slow.mp4?2` }); // 空きを埋めて、下の URL を外へ送らずに形だけ見る
+  await post('/api/jobs', { text: 'https://m.bilibili.com/video/BV13x41117TL?p=2&from=x https://www.bilibili.com/ja/video/BV13x41117TL/?spm_id_from=333 https://www.bilibili.com/video/av8903802/ https://www.bilibili.com/bangumi/play/ep21495' });
+  const added = (await list()).slice(0, 6).reverse();
+  for (const x of [...added].reverse()) await post('/api/cancel', { id: x.id });
+  check('bilibili：スマホ用・言語別の URL を標準の形に直す', JSON.stringify(added.slice(2).map((x) => x.url)) === JSON.stringify([`${bv}?p=2`, bv, 'https://www.bilibili.com/video/av8903802', 'https://www.bilibili.com/bangumi/play/ep21495']), added.slice(2).map((x) => x.url).join(' '));
   check('URL でない文字を断る', (await post('/api/jobs', { text: 'abc --exec calc' })).status === 400);
   check('ほかのサイトからの操作を断る', (await post('/api/jobs', { text: src }, { Origin: 'https://example.com' })).status === 403);
   const get = (p, h) => new Promise((r) => http.get({ host: '127.0.0.1', port, path: p, headers: h }, (x) => { x.resume(); r(x.statusCode); }));

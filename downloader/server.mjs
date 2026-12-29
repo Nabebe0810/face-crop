@@ -45,7 +45,7 @@ const HINTS = [
   [/log ?in|sign in|cookies|authenticat|account|members-only|age-restricted|confirm your age/i, 'ログインが必要か、サイトに自動の取得を止められています。Firefox でそのサイトにログインし、「Firefox のログインを使う」をオンにして試してください。'],
   [/private|unavailable|removed|deleted|not exist|HTTP Error 404/i, '動画が非公開か、削除されています。'],
   [/not available (in|from) your|geo.?restrict/i, 'この地域からは見られない動画です。'],
-  [/Unsupported URL/i, 'このページの動画には対応していません。動画の個別ページの URL か確かめてください。'],
+  [/Unsupported URL|extracted extension \('html?'\) is unusual/i, 'このページの動画には対応していません。動画の個別ページの URL か確かめてください。'],
   [/No video|no media/i, 'このページに動画が見つかりません。'],
   [/No space left|Errno 28/i, 'ディスクの空きが足りません。'],
   [/getaddrinfo|resolve|timed out|Connection|HTTP Error (403|429|5\d\d)/i, 'サイトにつながらないか、一時的に拒まれました。少し待って試し、続くときはツールを起動し直してください（起動時に最新になります）。'],
@@ -162,8 +162,8 @@ function run(job) {
     job.progress = null;
     if (job.state !== 'canceled') {
       if (code !== 0 || errors.length || !job.files.length) {
-        job.detail = errors.join('\n').slice(0, 2000);
-        job.error = errors.length ? hint(job.detail) : '保存できる動画がありませんでした（配信中のライブは、終わってから試してください）。';
+        job.detail = errors.length ? `${job.url}\n${errors.join('\n')}`.slice(0, 2000) : '';
+        job.error = errors.length ? hint(errors.join('\n')) : '保存できる動画がありませんでした（配信中のライブは、終わってから試してください）。';
       }
       job.state = !job.error ? 'done' : job.files.length ? 'partial' : 'error';
     }
@@ -205,9 +205,18 @@ async function body(req) {
   for await (const c of req) { s += c; if (s.length > 1e5) throw new Error('長すぎます'); }
   return JSON.parse(s || '{}');
 }
+// bilibili はスマホ用（m.）や言語別（/ja/ など）の URL だと、yt-dlp の専用の読み取りに回らず失敗する。動画の番号から標準の URL に直す
+function normalize(url) {
+  const u = new URL(url);
+  if (!/(^|\.)bilibili\.com$/.test(u.hostname)) return url;
+  const id = u.pathname.match(/\/video\/(BV[0-9A-Za-z]{10}|av\d+)(?![0-9A-Za-z])/i)?.[1];
+  if (!id) return url;
+  const p = u.searchParams.get('p');
+  return `https://www.bilibili.com/video/${id}${/^\d+$/.test(p || '') ? `?p=${p}` : ''}`;
+}
 function parseUrls(text) {
   const found = String(text || '').match(/https?:\/\/[^\s"'<>「」（）、。]+/g) || [];
-  return [...new Set(found.filter((u) => { try { return !!new URL(u).hostname; } catch { return false; } }))];
+  return [...new Set(found.filter((u) => { try { return !!new URL(u).hostname; } catch { return false; } }).map(normalize))];
 }
 
 let idle = 0; // 画面が閉じられてからの分数
