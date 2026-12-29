@@ -34,13 +34,17 @@ jobs:
       - name: 実際のサイト（一時的な確認）
         shell: pwsh
         continue-on-error: true
+        env: { FC_NO_BROWSER: '1' }
         run: |
-          $b = "$env:LOCALAPPDATA\face-crop-downloader\bin"
-          foreach ($u in 'https://www.nicovideo.jp/watch/sm9','https://www.instagram.com/reel/Chunk8-jurw/') {
-            & "$b\yt-dlp.exe" --ignore-config -F $u 2>&1 | ForEach-Object { "$_" }
-            & "$b\yt-dlp.exe" --ignore-config -J $u 2>$null | ConvertFrom-Json -Depth 50 | % formats | % { "$($_.format_id) q=$($_.quality) lang=$($_.language) pref=$($_.preference) sp=$($_.source_preference) h=$($_.height) v=$($_.vcodec) a=$($_.acodec)" }
+          $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
+          $p = Start-Process node -ArgumentList 'downloader/server.mjs' -PassThru -NoNewWindow
+          Start-Sleep 3
+          $h = @{ Origin = 'http://127.0.0.1:8765' }
+          foreach ($m in 'best','h264') {
+            $t = 'https://x.com/captainamerica/status/719944021058060289 https://x.com/i/web/status/910031516746514432 https://www.nicovideo.jp/watch/sm9 https://www.tiktok.com/@scout2015/video/6718335390845095173 https://www.dailymotion.com/video/x5kesuj https://streamable.com/dnd1 https://www.instagram.com/reel/Chunk8-jurw/ https://www.youtube.com/watch?v=aqz-KE-bpKQ'
+            Invoke-RestMethod http://127.0.0.1:8765/api/jobs -Method Post -Headers $h -ContentType 'application/json' -Body (@{ text = $t; mode = $m } | ConvertTo-Json) | Out-Null
           }
-          foreach ($u in 'https://x.com/captainamerica/status/719944021058060289','https://x.com/oshtru/status/1577855540407197696','https://x.com/i/web/status/910031516746514432','https://www.youtube.com/shorts/BGQWPY4IigY','https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy','https://www.twitch.tv/videos/6528877','https://streamable.com/dnd1','https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/','https://bsky.app/profile/blu3blue.bsky.social/post/3l4omssdl632g') {
-            Write-Host "=== $u"
-            & "$b\yt-dlp.exe" --ignore-config --no-playlist -I 1:1 --js-runtimes "deno:$b\deno.exe" --ffmpeg-location $b -f 'bv*+ba/b' --merge-output-format mp4/mkv --download-sections '*0-5' --no-progress -o 't.%(extractor)s.%(ext)s' --print 'after_move:GOT %(resolution)s %(vcodec)s %(acodec)s max=%(formats.:.height)s' $u 2>&1 | Select-Object -Last 2 | ForEach-Object { "$_" }
-          }
+          foreach ($i in 1..100) { Start-Sleep 3; $j = (Invoke-RestMethod http://127.0.0.1:8765/api/jobs).jobs; if (-not ($j | ? { $_.state -in 'waiting','running' })) { break } }
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $j | % { $_.detail = "$($_.detail)".Substring(0, [Math]::Min(120, "$($_.detail)".Length)); $_ | Select-Object mode,url,state,error,files | ConvertTo-Json -Depth 6 -Compress }
+          Stop-Process $p -Force

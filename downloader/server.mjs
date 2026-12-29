@@ -20,13 +20,13 @@ const HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
 const tool = (name) => (BIN ? path.join(BIN, name + (WIN ? '.exe' : '')) : name);
 
 // ---- yt-dlp の呼び出し ----
-const FIELDS = 'title,id,extractor_key,filepath,playlist_count';
+const FIELDS = 'title,id,extractor_key,filepath,playlist_count,format_id';
 function args(job) {
   const a = ['--ignore-config', '--encoding', 'utf-8', '--no-playlist', '-I', `1:${MAX_ITEMS}`, '--match-filters', '!is_live',
     '--no-simulate', '--newline', '--progress', '--progress-delta', '0.5', '-N', '4', '--windows-filenames',
     '--progress-template', 'download:FCP %(progress.{status,downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j %(info.{vcodec,acodec,title})j',
     '--print', `before_dl:FCT %(title)j`,
-    '--print', `after_move:FCD %(.{${FIELDS}})j %(formats.:.height)j`,
+    '--print', `after_move:FCD %(.{${FIELDS}})j %(formats.:.{format_id,height,quality})j`,
     '-P', OUT];
   if (BIN) a.push('--ffmpeg-location', BIN, '--js-runtimes', `deno:${tool('deno')}`);
   // どちらの選び方でも、映像と音声は届いたデータをそのまま箱に入れるだけで、再圧縮しない
@@ -67,6 +67,13 @@ function twoJson(s) {
   return [null, null];
 }
 
+// サイトにある最高の高さ。寸法が大きくても、サイトが「選んだ物より低画質」と印を付けた版は数えない（ニコニコの古い動画など）
+function bestHeight(formats, chosen) {
+  const ids = String(chosen).split('+');
+  const q = Math.max(...formats.filter((f) => ids.includes(f.format_id) && f.height).map((f) => f.quality ?? -Infinity));
+  return Math.max(0, ...formats.filter((f) => f.height && !(f.quality < q)).map((f) => f.height));
+}
+
 // 保存できたファイルを実際に読み、解像度と形式を確かめる
 function probe(file) {
   return new Promise((done) => {
@@ -102,9 +109,9 @@ function run(job) {
     } else if (l.startsWith('FCT ')) {
       try { job.title = JSON.parse(l.slice(4)); } catch { /* 題名が無くても続ける */ }
     } else if (l.startsWith('FCD ')) {
-      const [d, heights] = twoJson(l.slice(4));
+      const [d, formats] = twoJson(l.slice(4));
       if (!d?.filepath) return;
-      const f = { title: d.title, name: path.basename(d.filepath), site: d.extractor_key, best: Math.max(0, ...(heights || []).filter(Number)) };
+      const f = { title: d.title, name: path.basename(d.filepath), site: d.extractor_key, best: bestHeight(formats || [], d.format_id) };
       if (d.playlist_count > MAX_ITEMS) job.note = `${d.playlist_count} 本のうち、先頭の ${MAX_ITEMS} 本だけを保存します。`;
       job.files.push(f);
       probes.push(probe(d.filepath).then((r) => { f.media = r; }));
