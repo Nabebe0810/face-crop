@@ -150,6 +150,8 @@ try {
     check('公開ページ：ほかのサイトからは切り替わらない', v.setup && !v.url.startsWith(base), v.url);
     await p.goto(`${base}/download.html`);
     check('画面：切り替えられない環境では、自動の起動の欄を出さない', !(await p.isVisible('#autoBox')));
+    await p.click('#other summary');
+    check('画面：別の PC での準備の案内を見られる', await p.isVisible('#other .d-steps'));
     await p.click('#quit');
     await p.waitForFunction(() => document.querySelector('#status').textContent.startsWith('ツールを終了しました'));
     await sleep(800);

@@ -104,6 +104,7 @@ async function start() {
     return;
   }
   $('#app').hidden = false;
+  $('#other').append($('.d-steps').cloneNode(true)); // 準備の案内は、済んだ PC でも見られるように残す
   $('#mode').value = localStorage.getItem('dl-mode') === 'h264' ? 'h264' : 'best';
   const help = () => { $('#modeHelp').textContent = HELP[$('#mode').value]; };
   $('#mode').onchange = () => { localStorage.setItem('dl-mode', $('#mode').value); help(); };
