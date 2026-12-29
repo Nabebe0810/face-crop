@@ -1,0 +1,16 @@
+[hidden] { display: none !important; }
+.controls textarea { width: 100%; font: inherit; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); resize: vertical; }
+.controls textarea:focus { outline: 2px solid var(--accent); }
+.controls a, #app a { color: var(--accent); }
+.d-help { margin: 0; }
+.d-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; }
+.d-bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin: 14px 0; }
+#dir { word-break: break-all; }
+.d-job { padding: 12px 16px; margin-bottom: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.d-job .row { display: flex; gap: 12px; align-items: baseline; }
+.d-job .name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.d-job p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.d-job progress { width: 100%; height: 8px; margin-top: 8px; accent-color: var(--accent); }
+.d-job .err { color: var(--warn); }
+.d-job pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; margin: 6px 0 0; }
+.d-mark { display: inline-block; padding: 1px 10px; border: 1px solid var(--accent); border-radius: 6px; text-decoration: none; }

@@ -1,0 +1,41 @@
+# 「保存」が Windows で動くかの確認。関係するファイルを変えた PR でだけ動く
+name: download
+on:
+  pull_request:
+    paths: ['download.bat', 'download.html', 'downloader/**', 'js/download.js', 'tests/download.mjs', '.github/workflows/download.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: 道具の取得と照合
+        shell: cmd
+        run: download.bat -SetupOnly
+      - name: 保存の確認
+        shell: pwsh
+        run: |
+          $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
+          node tests/download.mjs
+      - name: 起動・窓を閉じた後・再起動・終了
+        shell: pwsh
+        env: { FC_NO_BROWSER: '1', FC_NO_PAUSE: '1' }
+        run: |
+          function Up { try { (Invoke-RestMethod http://127.0.0.1:8765/api/jobs -TimeoutSec 3).app -eq 'face-crop-downloader' } catch { $false } }
+          foreach ($n in 1, 2) {
+            $p = Start-Process cmd -ArgumentList '/c', 'download.bat' -PassThru
+            if (-not $p.WaitForExit(60000)) { throw "${n} 回目：黒い窓が閉じません" }
+            if ($p.ExitCode -ne 0) { throw "${n} 回目：失敗しました" }
+            Start-Sleep 5
+            if (-not (Up)) { throw "${n} 回目：窓が閉じた後に止まりました" }
+            $id = (Get-Process deno).Id
+            if (@($id).Count -ne 1 -or $id -eq $last) { throw "${n} 回目：古い物が残っています" }
+            $last = $id
+            "${n} 回目 OK"
+          }
+          Invoke-RestMethod http://127.0.0.1:8765/api/quit -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body '{}' | Out-Null
+          Start-Sleep 2
+          if (Up) { throw '終了しませんでした' }
+          '終了 OK'
