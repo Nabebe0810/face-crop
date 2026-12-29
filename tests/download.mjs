@@ -114,6 +114,11 @@ try {
     await p.setViewportSize({ width: 375, height: 800 });
     check('画面：スマホ幅で横にはみ出さない', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     for (const u of ['index.html', 'video.html']) { await p.goto(`${base}/${u}`); check(`画面：${u} も開く`, await p.locator('.nav a').count() === 3 && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); }
+    await p.goto(`${base}/download.html`);
+    await p.click('#quit');
+    await p.waitForFunction(() => document.querySelector('#status').textContent.startsWith('ツールを終了しました'));
+    await sleep(800);
+    check('画面：ツールを終了', !(await list().catch(() => null)));
     check('画面：エラーなし', !errs.length, errs.join(' / '));
     await b.close();
   }

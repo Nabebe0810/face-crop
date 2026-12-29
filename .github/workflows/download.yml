@@ -19,34 +19,23 @@ jobs:
         run: |
           $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
           node tests/download.mjs
-      - name: 2 回目の起動（更新の確認と待ち受け）
+      - name: 起動・窓を閉じた後・再起動・終了
         shell: pwsh
         env: { FC_NO_BROWSER: '1', FC_NO_PAUSE: '1' }
         run: |
-          $p = Start-Process cmd -ArgumentList '/c', 'download.bat' -PassThru -NoNewWindow
-          $ok = $false
-          foreach ($i in 1..60) {
-            Start-Sleep 1
-            try { if ((Invoke-RestMethod http://127.0.0.1:8765/api/jobs).app -eq 'face-crop-downloader') { $ok = $true; break } } catch {}
+          function Up { try { (Invoke-RestMethod http://127.0.0.1:8765/api/jobs -TimeoutSec 3).app -eq 'face-crop-downloader' } catch { $false } }
+          foreach ($n in 1, 2) {
+            $p = Start-Process cmd -ArgumentList '/c', 'download.bat' -PassThru
+            if (-not $p.WaitForExit(60000)) { throw "${n} 回目：黒い窓が閉じません" }
+            if ($p.ExitCode -ne 0) { throw "${n} 回目：失敗しました" }
+            Start-Sleep 5
+            if (-not (Up)) { throw "${n} 回目：窓が閉じた後に止まりました" }
+            $id = (Get-Process deno).Id
+            if (@($id).Count -ne 1 -or $id -eq $last) { throw "${n} 回目：古い物が残っています" }
+            $last = $id
+            "${n} 回目 OK"
           }
-          taskkill /PID $p.Id /T /F
-          if (-not $ok) { throw '起動しませんでした' }
-  browser:
-    runs-on: windows-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v5
-      - shell: cmd
-        run: download.bat -SetupOnly
-      - name: 画面を開く起動（一時的な確認）
-        shell: pwsh
-        env: { FC_NO_PAUSE: '1' }
-        run: |
-          Start-Process cmd -ArgumentList '/c', 'download.bat > log.txt 2>&1'
-          foreach ($i in 1..25) { Start-Sleep 2
-            try { $r = Invoke-RestMethod http://127.0.0.1:8765/api/jobs -TimeoutSec 3; "$i ok $($r.app)" } catch { "$i NG $($_.Exception.Message)" }
-            if ($i -eq 10) { try { Invoke-RestMethod http://127.0.0.1:8765/api/open -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body '{}' } catch { "open NG" } }
-            if ($i -eq 14) { try { Invoke-RestMethod http://127.0.0.1:8765/api/jobs -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body '{"text":"https://www.youtube.com/watch?v=aqz-KE-bpKQ https://streamable.com/dnd1"}' } catch { "post NG" } }
-          }
-          '--- log'; Get-Content log.txt -Encoding utf8
-          Get-Process deno, explorer, msedge -ErrorAction SilentlyContinue | Select-Object Id, ProcessName
+          Invoke-RestMethod http://127.0.0.1:8765/api/quit -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body '{}' | Out-Null
+          Start-Sleep 2
+          if (Up) { throw '終了しませんでした' }
+          '終了 OK'

@@ -41,7 +41,21 @@ function Install-FromZip($zip, $names) {
   }
 }
 
+$site = 'http://127.0.0.1:8765'
+function Get-Running { try { return Invoke-RestMethod "$site/api/jobs" -TimeoutSec 3 } catch { return $null } }
+
 try {
+  # 起動したままなら、保存の途中は画面を開くだけにする。途中でなければ終わらせ、新しい版で始め直す
+  $now = Get-Running
+  if ($now -and $now.app -eq 'face-crop-downloader' -and -not $SetupOnly) {
+    if (@($now.jobs | Where-Object { $_.state -in 'waiting', 'running' }).Count) {
+      if (-not $env:FC_NO_BROWSER) { Start-Process "$site/download.html" }
+      exit 0
+    }
+    try { Invoke-RestMethod "$site/api/quit" -Method Post -Headers @{ Origin = $site } -ContentType 'application/json' -Body '{}' -TimeoutSec 5 | Out-Null } catch {}
+    foreach ($i in 1..20) { if (-not (Get-Running)) { break }; Start-Sleep -Milliseconds 300 }
+  }
+
   New-Item -ItemType Directory -Force $bin, $tmp | Out-Null
   $ytdlp = Join-Path $bin 'yt-dlp.exe'
   $deno = Join-Path $bin 'deno.exe'
@@ -72,9 +86,21 @@ try {
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
   if ($SetupOnly) { Write-Host '準備ができました'; exit 0 }
 
+  # 本体は画面を出さずに動かす。この窓を閉じても止まらない（終わらせるのは保存の画面の「ツールを終了」）
   $env:FC_BIN = $bin
-  & $deno run --quiet --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write --allow-env --allow-sys --allow-run (Join-Path $PSScriptRoot 'server.mjs')
-  exit $LASTEXITCODE
+  $log = Join-Path $base 'server.log'
+  $err = Join-Path $base 'server-error.log'
+  $server = Join-Path $PSScriptRoot 'server.mjs'
+  $p = Start-Process $deno -WindowStyle Hidden -PassThru -RedirectStandardOutput $log -RedirectStandardError $err -ArgumentList "run --quiet --no-prompt --allow-net=127.0.0.1 --allow-read --allow-write --allow-env --allow-sys --allow-run `"$server`""
+  $ok = $false
+  foreach ($i in 1..60) {
+    if (Get-Running) { $ok = $true; break }
+    if ($p.HasExited) { break }
+    Start-Sleep -Milliseconds 500
+  }
+  if (-not $ok) { throw ("ツールが動きませんでした。" + ((Get-Content $err -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n")) }
+  Write-Host '起動しました。この窓は閉じてかまいません。'
+  exit 0
 } catch {
   Write-Host "起動できませんでした：$($_.Exception.Message)" -ForegroundColor Red
   exit 1

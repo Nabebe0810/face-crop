@@ -52,9 +52,10 @@ function jobCard(j) {
   return card;
 }
 
-let last = '', timer;
+let last = '', timer, ended = false;
 async function refresh() {
   clearTimeout(timer);
+  if (ended) return;
   try {
     const s = await api('/api/jobs');
     if ($('#status').dataset.lost) { delete $('#status').dataset.lost; setStatus(''); }
@@ -88,6 +89,18 @@ async function start() {
   $('#mode').onchange = () => { localStorage.setItem('dl-mode', $('#mode').value); help(); };
   help();
   $('#open').onclick = () => act('/api/open', {});
+  let armed; // 保存の途中で終了を押したときは、もう一度押すまで終わらせない
+  $('#quit').onclick = async () => {
+    if (!armed && document.querySelector('.d-job progress')) {
+      setStatus('保存の途中です。中止して終了するなら、もう一度押してください。', true);
+      armed = setTimeout(() => { armed = 0; }, 8000);
+      return;
+    }
+    ended = true;
+    await api('/api/quit', {}).catch(() => {});
+    $('#form').hidden = $('#quit').hidden = $('#open').hidden = true;
+    setStatus('ツールを終了しました。また使うときは download.bat を開いてください。');
+  };
   const box = $('#urls');
   const submit = async () => { if (await add(box.value)) box.value = ''; };
   $('#form').onsubmit = (e) => { e.preventDefault(); submit(); };

@@ -207,6 +207,7 @@ function parseUrls(text) {
   return [...new Set(found.filter((u) => { try { return !!new URL(u).hostname; } catch { return false; } }))];
 }
 
+let idle = 0; // 画面が閉じられてからの分数
 async function handle(req, res) {
   // ほかのサイトのページから操作されないよう、宛先と送り元がこのツール自身のときだけ受ける
   if (!HOSTS.includes(req.headers.host)) return send(res, 403, { error: 'forbidden' });
@@ -230,9 +231,11 @@ async function handle(req, res) {
       return send(res, 200, {});
     }
     if (pathname === '/api/open') { fs.mkdirSync(OUT, { recursive: true }); open(OUT); return send(res, 200, {}); }
+    if (pathname === '/api/quit') { send(res, 200, {}); quit(); return; }
     return send(res, 404, { error: 'not found' });
   }
   if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+  idle = 0;
   if (pathname === '/api/jobs') return send(res, 200, { app: 'face-crop-downloader', dir: OUT, jobs: jobs.map(({ proc, ...j }) => j).reverse() });
   const rel = pathname === '/' ? '/index.html' : pathname;
   const file = path.join(ROOT, rel);
@@ -253,9 +256,11 @@ server.on('error', async (e) => {
 });
 server.listen(PORT, '127.0.0.1', () => {
   fs.mkdirSync(OUT, { recursive: true });
-  console.log(`動画の保存ツールを起動しました：${HOME}\n保存先：${OUT}\nこの窓を閉じると終わります。`);
+  console.log(`動画の保存ツールを起動しました：${HOME}\n保存先：${OUT}`);
   show();
 });
 function quit() { for (const j of jobs) if (j.proc) kill(j.proc); setTimeout(() => process.exit(0), 200); }
+// 画面が 3 時間開かれず、保存も無ければ自分で終わる（見えないまま動き続けないように）
+setInterval(() => { idle = jobs.some((j) => j.proc) ? 0 : idle + 1; if (idle >= 180) quit(); }, 60000);
 process.on('SIGINT', quit);
 if (!WIN) process.on('SIGTERM', quit);
