@@ -31,26 +31,3 @@ jobs:
           }
           taskkill /PID $p.Id /T /F
           if (-not $ok) { throw '起動しませんでした' }
-  sites:
-    runs-on: windows-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@v5
-      - shell: cmd
-        run: download.bat -SetupOnly
-      - name: 実際のサイト（一時的な確認）
-        shell: pwsh
-        env: { FC_NO_BROWSER: '1' }
-        run: |
-          [Console]::OutputEncoding = [Text.Encoding]::UTF8
-          $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
-          $u = 'https://www.tiktok.com/@scout2015/video/6718335390845095173 https://vimeo.com/76979871 https://streamable.com/dnd1'
-          $p = Start-Process node -ArgumentList 'downloader/server.mjs' -PassThru -NoNewWindow
-          Start-Sleep 3
-          foreach ($m in 'best','h264') {
-            Invoke-RestMethod http://127.0.0.1:8765/api/jobs -Method Post -Headers @{ Origin = 'http://127.0.0.1:8765' } -ContentType 'application/json' -Body (@{ text = "https://x.com/i/web/status/910031516746514432 https://www.nicovideo.jp/watch/sm9 $u"; mode = $m } | ConvertTo-Json) | Out-Null
-          }
-          foreach ($i in 1..40) { Start-Sleep 3; $j = (Invoke-RestMethod http://127.0.0.1:8765/api/jobs).jobs; if (-not ($j | ? { $_.state -in 'waiting','running' })) { break } }
-          $j | % { $_ | Select-Object mode,url,state,error,files | ConvertTo-Json -Depth 6 -Compress }
-          Get-ChildItem "$HOME\Downloads\保存した動画" | Select-Object Length,Name | Format-Table -AutoSize
-          Stop-Process $p -Force

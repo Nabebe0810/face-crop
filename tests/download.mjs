@@ -98,7 +98,7 @@ try {
   if (process.argv.includes('--ui')) {
     const { chromium } = createRequire(import.meta.url)('playwright');
     const b = await chromium.launch();
-    const p = await b.newPage({ viewport: { width: 1100, height: 900 } });
+    const p = await b.newPage({ viewport: { width: 1100, height: 900 }, deviceScaleFactor: 2 });
     const errs = [];
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(`${base}/download.html?url=${encodeURIComponent(src + '/test.mpd')}`);
