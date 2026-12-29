@@ -24,7 +24,7 @@ const probe = (f) => JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-of', '
 function checkServiceWorkerList() {
   const src = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
   const listed = [...src.match(/const FILES = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((f) => f !== './');
-  const app = ['index.html', 'video.html', 'icon.svg', 'manifest.webmanifest'];
+  const app = ['index.html', 'video.html', 'download.html', 'icon.svg', 'manifest.webmanifest'];
   for (const dir of ['css', 'js']) for (const f of fs.readdirSync(path.join(root, dir))) app.push(`${dir}/${f}`);
   const gone = listed.filter((f) => !fs.existsSync(path.join(root, f)));
   const unlisted = app.filter((f) => !listed.includes(f));
