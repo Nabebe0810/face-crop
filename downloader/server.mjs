@@ -12,6 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.FC_PORT || 8765);
 const OUT = process.env.FC_OUT || path.join(os.homedir(), 'Downloads', '保存した動画');
 const BIN = process.env.FC_BIN || '';
+const BASE = process.env.FC_BASE || ''; // start.ps1 の置き場所（自動の起動の設定がある）
+const PAGES = 'https://nabebe0810.github.io'; // 公開ページ。動いているかを聞くことだけを許す
 const WIN = process.platform === 'win32';
 const MAX_RUNNING = 2; // 同時に進める本数（増やすとサイト側に止められやすい）
 const MAX_ITEMS = 20; // 1 つの URL に複数の動画があるときの上限
@@ -174,11 +176,39 @@ function run(job) {
 }
 
 function next() {
+  if (updating) return;
   while (jobs.filter((j) => j.proc).length < MAX_RUNNING) {
     const j = jobs.find((x) => x.state === 'waiting');
     if (!j) return;
     run(j);
   }
+}
+
+// 起動したままでも古くならないよう、1 日に 1 回、保存が無いときに yt-dlp を最新にする
+let updating = false, updated = Date.now();
+function update() {
+  if (!BIN || updating || jobs.some((j) => j.proc) || Date.now() - updated < Number(process.env.FC_UPDATE_MS || 864e5)) return;
+  updating = true;
+  updated = Date.now();
+  let ended = false;
+  const end = () => { if (!ended) { ended = true; updating = false; next(); } };
+  const p = spawn(tool('yt-dlp'), ['--ignore-config', '--update-to', 'nightly'], { windowsHide: true, stdio: 'ignore' });
+  const stop = setTimeout(() => { kill(p); end(); }, 180000);
+  p.on('error', end);
+  p.on('close', () => { clearTimeout(stop); end(); });
+}
+
+// PC の起動時の自動の起動。null は切り替えられない環境
+function autostart() {
+  if (!WIN || !BASE) return null;
+  try { return fs.readFileSync(path.join(BASE, 'autostart.txt'), 'utf8').trim() === 'on'; } catch { return false; }
+}
+function setAutostart(on) {
+  return new Promise((done) => {
+    const p = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'downloader', 'start.ps1'), '-Autostart', on ? 'on' : 'off'], { windowsHide: true, stdio: 'ignore' });
+    p.on('error', () => done(false));
+    p.on('close', (c) => done(c === 0));
+  });
 }
 
 function kill(p) {
@@ -219,11 +249,19 @@ function parseUrls(text) {
   return [...new Set(found.filter((u) => { try { return !!new URL(u).hostname; } catch { return false; } }).map(normalize))];
 }
 
-let idle = 0; // 画面が閉じられてからの分数
+let idle = 0; // 画面が使われていない分数
 async function handle(req, res) {
   // ほかのサイトのページから操作されないよう、宛先と送り元がこのツール自身のときだけ受ける
   if (!HOSTS.includes(req.headers.host)) return send(res, 403, { error: 'forbidden' });
   const { pathname } = new URL(req.url, HOME);
+  // ほかのサイトが、この画面を見えない枠で開いて押させたり、中身を読み込んだりできないようにする
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  if (req.method === 'GET' && pathname === '/api/hello') {
+    if (req.headers.origin === PAGES) { res.setHeader('Access-Control-Allow-Origin', PAGES); res.setHeader('Vary', 'Origin'); }
+    return send(res, 200, { app: 'face-crop-downloader' });
+  }
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   if (req.method === 'POST') {
     if (!HOSTS.some((h) => req.headers.origin === `http://${h}`) || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 403, { error: 'forbidden' });
     const b = await body(req);
@@ -243,12 +281,13 @@ async function handle(req, res) {
       return send(res, 200, {});
     }
     if (pathname === '/api/open') { fs.mkdirSync(OUT, { recursive: true }); open(OUT); return send(res, 200, {}); }
+    if (pathname === '/api/autostart') return (await setAutostart(b.on === true)) ? send(res, 200, {}) : send(res, 500, { error: '自動の起動を切り替えられませんでした。' });
     if (pathname === '/api/quit') { send(res, 200, {}); quit(); return; }
     return send(res, 404, { error: 'not found' });
   }
   if (req.method !== 'GET') return send(res, 405, { error: 'method' });
   idle = 0;
-  if (pathname === '/api/jobs') return send(res, 200, { app: 'face-crop-downloader', dir: OUT, jobs: jobs.map(({ proc, ...j }) => j).reverse() });
+  if (pathname === '/api/jobs') return send(res, 200, { app: 'face-crop-downloader', dir: OUT, autostart: autostart(), jobs: jobs.map(({ proc, ...j }) => j).reverse() });
   const rel = pathname === '/' ? '/index.html' : pathname;
   const file = path.join(ROOT, rel);
   if (!PUBLIC.test(rel) || rel.includes('..') || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, { error: 'not found' });
@@ -272,7 +311,11 @@ server.listen(PORT, '127.0.0.1', () => {
   show();
 });
 function quit() { for (const j of jobs) if (j.proc) kill(j.proc); setTimeout(() => process.exit(0), 200); }
-// 画面が 3 時間開かれず、保存も無ければ自分で終わる（見えないまま動き続けないように）
-setInterval(() => { idle = jobs.some((j) => j.proc) ? 0 : idle + 1; if (idle >= 180) quit(); }, 60000);
+// 自動の起動がオフなら、画面が 3 時間開かれず保存も無いときに自分で終わる（見えないまま動き続けないように）
+setInterval(() => {
+  update();
+  idle = jobs.some((j) => j.proc) ? 0 : idle + 1;
+  if (idle >= 180 && !autostart()) quit();
+}, Number(process.env.FC_TICK_MS || 60000));
 process.on('SIGINT', quit);
 if (!WIN) process.on('SIGTERM', quit);

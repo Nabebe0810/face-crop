@@ -18,13 +18,14 @@
 
 <main>
   <section id="setup" class="controls" hidden>
-    <strong>このページは、Windows の PC で保存ツールを起動すると使えます。</strong>
+    <strong>最初の 1 回だけ、Windows の PC に準備が要ります。</strong>
+    <span>終わると、次からはこのページを開いて URL を貼るだけです。</span>
     <ol class="d-steps">
       <li><a href="https://github.com/Nabebe0810/face-crop/archive/refs/heads/main.zip">ツール一式（ZIP）</a>をダウンロードし、右クリック →「すべて展開」。</li>
-      <li>中の <code>download.bat</code> をダブルクリック。初回だけ、必要な道具の取得に数分かかります。</li>
-      <li>自動で保存の画面が開きます。次からは <code>download.bat</code> を開くだけです。</li>
+      <li>中の <code>download.bat</code> をダブルクリック。必要な道具の取得に数分かかります。</li>
+      <li>自動で保存の画面が開いたら完了です。展開したフォルダと ZIP は消してかまいません。</li>
     </ol>
-    <p class="sub">起動しているときは <a href="http://127.0.0.1:8765/download.html">保存の画面を開く</a></p>
+    <p class="sub">準備が済んでいるのにこの案内が出るときは、<a id="local" href="http://127.0.0.1:8765/download.html">保存の画面を開く</a> を押してください。ブラウザに「ローカル ネットワーク」や「このデバイス」へのアクセスの確認が出たら「許可」を選ぶと、次からは自動で切り替わります。</p>
   </section>
 
   <section id="app" hidden>
@@ -44,6 +45,7 @@
     </form>
     <p id="status" class="status" role="status"></p>
     <div class="d-bar"><span class="sub">保存先：<span id="dir"></span></span><span class="d-acts"><button type="button" id="open" class="ghost">フォルダを開く</button> <button type="button" id="quit" class="ghost">ツールを終了</button></span></div>
+    <label class="sub" id="autoBox" hidden><input type="checkbox" id="auto"> PC の起動時に、裏で自動で動かす（オフにすると、使う前に毎回 download.bat を開きます）</label>
     <div id="jobs"></div>
     <p class="sub">見ているページからすぐ送るには、<a id="mark" class="d-mark" href="#">この動画を保存</a> をブックマークバーにドラッグしておき、動画のページで押します。<br>
     保存した動画は自分で楽しむ範囲で使ってください。違法にアップロードされた物の保存や、サイトの規約に反する使い方はしないでください。</p>

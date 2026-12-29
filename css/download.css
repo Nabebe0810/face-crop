@@ -14,3 +14,4 @@
 .d-job .err { color: var(--warn); }
 .d-job pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; margin: 6px 0 0; }
 .d-mark { display: inline-block; padding: 1px 10px; border: 1px solid var(--accent); border-radius: 6px; text-decoration: none; }
+#autoBox { display: block; margin: -4px 0 14px; }
