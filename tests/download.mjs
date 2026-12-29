@@ -12,7 +12,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fcdl-'));
 const out = path.join(tmp, '保存 先');
 const exe = (n) => (process.env.FC_BIN ? path.join(process.env.FC_BIN, n + (process.platform === 'win32' ? '.exe' : '')) : n);
-const ff = (...a) => execFileSync(exe('ffmpeg'), ['-loglevel', 'error', '-y', ...a]).toString().trim();
+const ffIn = (cwd, ...a) => execFileSync(exe('ffmpeg'), ['-loglevel', 'error', '-y', ...a], { cwd }).toString().trim();
+const ff = (...a) => ffIn(tmp, ...a);
 const hash = (f, stream) => ff('-i', f, '-map', `0:${stream}:0`, '-c', 'copy', '-f', 'streamhash', '-');
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'OK  ' : 'NG  '}${name}${detail ? '：' + detail : ''}`); if (!ok) failed++; };
@@ -25,7 +26,8 @@ const high = enc('high.webm', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=
 const sound = enc('sound.m4a', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-c:a', 'aac', '-b:a', '192k');
 const web = path.join(tmp, 'web');
 fs.mkdirSync(web);
-ff('-i', low, '-i', high, '-i', sound, '-map', '0:v', '-map', '1:v', '-map', '2:a', '-c', 'copy', '-strict', '-2', '-f', 'dash', '-dash_segment_type', 'mp4', '-seg_duration', '1', path.join(web, 'test.mpd'));
+// Windows の FFmpeg は絶対パスだと断片を別の場所に書くので、フォルダの中で動かす
+ffIn(web, '-i', low, '-i', high, '-i', sound, '-map', '0:v', '-map', '1:v', '-map', '2:a', '-c', 'copy', '-strict', '-2', '-f', 'dash', '-dash_segment_type', 'mp4', '-seg_duration', '1', 'test.mpd');
 
 const site = http.createServer((q, r) => {
   const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);

@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: 道具の取得と照合
         shell: cmd
         run: download.bat -SetupOnly
