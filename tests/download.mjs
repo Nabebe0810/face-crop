@@ -88,6 +88,8 @@ try {
     const errs = [];
     p.on('pageerror', (e) => errs.push(e.message));
     await p.goto(`${base}/download.html?url=${encodeURIComponent(src + '/test.mpd')}`);
+    await p.waitForSelector('#app', { state: 'visible' });
+    check('画面：起動の案内は隠す', !(await p.isVisible('#setup')));
     const n = (await list()).length;
     check('画面：URL を受け取っただけでは始めない', (await p.inputValue('#urls')).endsWith('/test.mpd') && (await list()).length === n);
     await p.fill('#urls', '');
