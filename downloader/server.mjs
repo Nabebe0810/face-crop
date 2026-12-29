@@ -38,6 +38,7 @@ function args(job) {
 }
 
 const HINTS = [
+  [/^BROKEN:/m, 'サイトから、再生できない壊れたデータが届きました。「画質」をもう一方に変えて、もう一度試してください。'],
   [/DRM/i, 'コピー防止（DRM）で保護された動画なので、保存できません。'],
   [/could not find firefox|firefox.*(cookies|profile)/i, 'この PC の Firefox にログインの情報が見つかりません。Firefox でサイトにログインしてから試してください。'],
   [/log ?in|sign in|cookies|authenticat|account|members-only|age-restricted|confirm your age/i, 'ログインが必要か、サイトに自動の取得を止められています。Firefox でそのサイトにログインし、「Firefox のログインを使う」をオンにして試してください。'],
@@ -74,7 +75,7 @@ function bestHeight(formats, chosen) {
   return Math.max(0, ...formats.filter((f) => f.height && !(f.quality < q)).map((f) => f.height));
 }
 
-// 保存できたファイルを実際に読み、解像度と形式を確かめる
+// 保存できたファイルを実際に読み、解像度と形式を確かめる。動画として読めなければ false、ffprobe を動かせなければ null
 function probe(file) {
   return new Promise((done) => {
     let out = '';
@@ -84,20 +85,27 @@ function probe(file) {
     p.on('close', () => {
       try {
         const j = JSON.parse(out);
+        if (!j.streams?.length) return done(false);
         const v = j.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
         const a = j.streams.find((s) => s.codec_type === 'audio');
         const [n, d] = (v?.avg_frame_rate || '0/1').split('/').map(Number);
         done({ width: v?.width, height: v?.height, fps: d ? Math.round((n / d) * 100) / 100 : 0, vcodec: v?.codec_name, acodec: a?.codec_name,
           abitrate: Number(a?.bit_rate) || 0, size: Number(j.format.size), duration: Number(j.format.duration) });
-      } catch { done(null); }
+      } catch { done(false); }
     });
   });
 }
 
 // yt-dlp は音声の形式を読み切れないと MKV を選ぶ（X・ニコニコなど）。MP4 に入る組み合わせなら、中身はそのままで MP4 に入れ替える
-async function finish(file, f) {
+async function finish(file, f, job, errors) {
   f.media = await probe(file);
   const m = f.media;
+  if (m === false) { // サイトが動画でないデータを返した（TikTok の一部の画質など）。「保存しました」にしない
+    job.files.splice(job.files.indexOf(f), 1);
+    errors.push(`BROKEN: ${f.name}`);
+    try { if (fs.statSync(file).size < 1e5) fs.unlinkSync(file); } catch { /* 残っても害は無い */ }
+    return;
+  }
   if (!m || path.extname(file) !== '.mkv' || !['h264', 'hevc', 'av1'].includes(m.vcodec) || !['aac', 'mp3', undefined].includes(m.acodec)) return;
   const mp4 = file.slice(0, -4) + '.mp4', part = file.slice(0, -4) + '.part.mp4';
   const ok = await new Promise((done) => {
@@ -137,7 +145,7 @@ function run(job) {
       const f = { title: d.title, name: path.basename(d.filepath), site: d.extractor_key, best: bestHeight(formats || [], d.format_id) };
       if (d.playlist_count > MAX_ITEMS) job.note = `${d.playlist_count} 本のうち、先頭の ${MAX_ITEMS} 本だけを保存します。`;
       job.files.push(f);
-      probes.push(finish(d.filepath, f));
+      probes.push(finish(d.filepath, f, job, errors));
     } else if (l.startsWith('ERROR:')) errors.push(l.slice(6).trim());
   };
   lines(p.stdout, onLine);
@@ -150,7 +158,7 @@ function run(job) {
     job.proc = null;
     job.progress = null;
     if (job.state !== 'canceled') {
-      if (code !== 0 || !job.files.length) {
+      if (code !== 0 || errors.length || !job.files.length) {
         job.detail = errors.join('\n').slice(0, 2000);
         job.error = errors.length ? hint(job.detail) : '保存できる動画がありませんでした（配信中のライブは、終わってから試してください）。';
       }

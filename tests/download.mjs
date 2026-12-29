@@ -36,6 +36,7 @@ fs.writeFileSync(path.join(web, 'nocodec.mpd'), mpd.replace(/<Representation[^>]
 const site = http.createServer((q, r) => {
   const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
   if (p === '/slow.mp4') { r.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': 5e7 }); if (q.method === 'HEAD') return r.end(); r.write(fs.readFileSync(low)); return; }
+  if (p === '/broken.mp4') { r.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': 20 }); return r.end('B'.repeat(20)); }
   if (p === '/page') { r.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return r.end('<title>日本語の題名「テスト」 / a:b?</title><video src="/direct.mp4"></video>'); }
   const f = p === '/direct.mp4' ? low : path.join(web, path.basename(p));
   if (!fs.existsSync(f) || p === '/') { r.writeHead(404); return r.end(); }
@@ -78,6 +79,8 @@ try {
   check('ページの中の動画・日本語の題名', j.state === 'done' && /日本語の題名「テスト」/.test(j.files[0]?.name) && fs.existsSync(path.join(out, j.files[0].name)), j.files[0]?.name || j.detail);
   j = await save(`${src}/none.mp4`);
   check('無い動画：理由を出す', j.state === 'error' && !!j.error && !!j.detail, j.error);
+  j = await save(`${src}/broken.mp4`);
+  check('壊れたデータ：保存できたことにせず、残さない', j.state === 'error' && /壊れた/.test(j.error) && !j.files.length && !fs.readdirSync(out).some((x) => x.startsWith('broken')), j.error);
   await post('/api/jobs', { text: `${src}/slow.mp4` });
   j = await until((x) => x.url.endsWith('slow.mp4') && x.progress?.done > 0);
   check('進み具合', j.progress.total === 5e7, JSON.stringify(j.progress));

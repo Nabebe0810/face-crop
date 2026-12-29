@@ -44,13 +44,7 @@ jobs:
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
-          $b = $env:FC_BIN
-          $u = 'https://www.tiktok.com/@scout2015/video/6718335390845095173'
-          & "$b\yt-dlp.exe" --ignore-config -F $u
-          & "$b\yt-dlp.exe" --ignore-config -S 'vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac' -o tt.mp4 $u
-          Get-Item tt.mp4 | Format-List Length
-          Format-Hex tt.mp4 -Count 64
-          & "$b\ffprobe.exe" -hide_banner tt.mp4 2>&1 | Select-Object -Last 15
+          $u = 'https://www.tiktok.com/@scout2015/video/6718335390845095173 https://vimeo.com/76979871 https://streamable.com/dnd1'
           $p = Start-Process node -ArgumentList 'downloader/server.mjs' -PassThru -NoNewWindow
           Start-Sleep 3
           foreach ($m in 'best','h264') {
