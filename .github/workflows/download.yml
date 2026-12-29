@@ -39,24 +39,3 @@ jobs:
           Start-Sleep 2
           if (Up) { throw '終了しませんでした' }
           '終了 OK'
-  bili:
-    runs-on: windows-latest
-    timeout-minutes: 6
-    steps:
-      - uses: actions/checkout@v5
-      - shell: cmd
-        run: download.bat -SetupOnly
-      - name: bilibili（一時的な確認）
-        shell: pwsh
-        run: |
-          $y = "$env:LOCALAPPDATA\face-crop-downloader\bin\yt-dlp.exe"
-          '準備ができました'
-          foreach ($u in 'https://www.bilibili.com/video/BV13x41117TL','https://www.bilibili.com/video/BV1bK411W797','https://www.bilibili.tv/en/video/2041863208') {
-            foreach ($o in @(), @('--impersonate','chrome'), @('--impersonate','firefox'), @('--add-headers','Referer:https://www.bilibili.com/')) {
-              "=== $u | $o"
-              & $y --ignore-config -I 1 -F @o $u 2>&1 | Select-Object -Last 9 | % { "$_".Substring(0,[Math]::Min(230,"$_".Length)) }
-              Start-Sleep 1
-            }
-          }
-          foreach ($u in 'https://www.bilibili.com/','https://www.bilibili.com/video/BV13x41117TL','https://api.bilibili.com/x/web-interface/view?bvid=BV13x41117TL') { "$u $(curl.exe -s -o r.txt -w '%{http_code}' -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36' $u)"; (Get-Content r.txt -Raw -Encoding utf8).Substring(0,200) }
-          exit 0

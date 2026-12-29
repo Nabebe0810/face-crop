@@ -23,7 +23,7 @@ const tool = (name) => (BIN ? path.join(BIN, name + (WIN ? '.exe' : '')) : name)
 const FIELDS = 'title,id,extractor_key,filepath,playlist_count,format_id';
 function args(job) {
   const a = ['--ignore-config', '--encoding', 'utf-8', '--no-playlist', '-I', `1:${MAX_ITEMS}`, '--match-filters', '!is_live',
-    '--no-simulate', '--newline', '--progress', '--progress-delta', '0.5', '-N', '4', '--windows-filenames',
+    '--no-simulate', '--no-quiet', '--newline', '--progress', '--progress-delta', '0.5', '-N', '4', '--windows-filenames',
     '--progress-template', 'download:FCP %(progress.{status,downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j %(info.{vcodec,acodec,title})j',
     '--print', `before_dl:FCT %(title)j`,
     '--print', `after_move:FCD %(.{${FIELDS}})j %(formats.:.{format_id,height,quality})j`,
@@ -41,6 +41,7 @@ const HINTS = [
   [/^BROKEN:/m, 'サイトから、再生できない壊れたデータが届きました。「画質」をもう一方に変えて、もう一度試してください。'],
   [/DRM/i, 'コピー防止（DRM）で保護された動画なので、保存できません。'],
   [/could not find firefox|firefox.*(cookies|profile)/i, 'この PC の Firefox にログインの情報が見つかりません。Firefox でサイトにログインしてから試してください。'],
+  [/HTTP Error 412|Request is blocked by server/i, 'サイトが、この回線からの自動の取得を拒みました（bilibili で起きます）。時間をおいて試してください。続くときは、このサイトからは保存できません。'],
   [/log ?in|sign in|cookies|authenticat|account|members-only|age-restricted|confirm your age/i, 'ログインが必要か、サイトに自動の取得を止められています。Firefox でそのサイトにログインし、「Firefox のログインを使う」をオンにして試してください。'],
   [/private|unavailable|removed|deleted|not exist|HTTP Error 404/i, '動画が非公開か、削除されています。'],
   [/not available (in|from) your|geo.?restrict/i, 'この地域からは見られない動画です。'],
@@ -146,6 +147,8 @@ function run(job) {
       if (d.playlist_count > MAX_ITEMS) job.note = `${d.playlist_count} 本のうち、先頭の ${MAX_ITEMS} 本だけを保存します。`;
       job.files.push(f);
       probes.push(finish(d.filepath, f, job, errors));
+    } else if (/Format\(s\) .* are missing; you have to/.test(l)) { // bilibili など。ログインしないと上の画質が出ない
+      job.note = 'ログインか有料会員でないと取れない、上の画質があります。Firefox でログインし、「Firefox のログインを使う」をオンにすると取れることがあります。';
     } else if (l.startsWith('ERROR:')) errors.push(l.slice(6).trim());
   };
   lines(p.stdout, onLine);
