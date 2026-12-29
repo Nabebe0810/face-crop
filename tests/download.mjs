@@ -30,6 +30,9 @@ fs.mkdirSync(web);
 // Windows の FFmpeg は絶対パスだと断片を別の場所に書くので、フォルダの中で動かす
 ffIn(web, '-i', low, '-i', high, '-i', sound, '-map', '0:v', '-map', '1:v', '-map', '2:a', '-c', 'copy', '-strict', '-2', '-f', 'dash', '-dash_segment_type', 'mp4', '-seg_duration', '1', 'test.mpd');
 
+const mpd = fs.readFileSync(path.join(web, 'test.mpd'), 'utf8');
+fs.writeFileSync(path.join(web, 'nocodec.mpd'), mpd.replace(/<Representation[^>]*codecs="vp0?9[\s\S]*?<\/Representation>/, '').replace(/codecs="mp4a[^"]*"/, 'codecs="aac"'));
+
 const site = http.createServer((q, r) => {
   const p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
   if (p === '/slow.mp4') { r.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': 5e7 }); if (q.method === 'HEAD') return r.end(); r.write(fs.readFileSync(low)); return; }
@@ -66,6 +69,11 @@ try {
   f = j.files[0]; file = f && path.join(out, f.name);
   check('H.264：MP4 で保存し、上の画質があると伝える', j.state === 'done' && f?.media?.vcodec === 'h264' && f.name.endsWith('.mp4') && f.best === 720, JSON.stringify(f || j));
   if (f) check('H.264：映像のデータが元と同じ', hash(file, 'v') === hash(low, 'v'));
+  // 音声の形式がサイトの情報に無くても、H.264 と AAC なら MP4 になるか
+  j = await save(`${src}/nocodec.mpd`);
+  f = j.files[0]; file = f && path.join(out, f.name);
+  check('音声の形式が不明な配信も MP4 で保存', j.state === 'done' && f?.name.endsWith('.mp4') && f.media?.vcodec === 'h264' && f.media.acodec === 'aac' && !fs.readdirSync(out).some((x) => /nocodec.*(mkv|part)/.test(x)), JSON.stringify(f || j));
+  if (f) check('MP4 への入れ替えでデータが変わらない', hash(file, 'v') === hash(low, 'v') && hash(file, 'a') === hash(sound, 'a'));
   j = await save(`${src}/page`);
   check('ページの中の動画・日本語の題名', j.state === 'done' && /日本語の題名「テスト」/.test(j.files[0]?.name) && fs.existsSync(path.join(out, j.files[0].name)), j.files[0]?.name || j.detail);
   j = await save(`${src}/none.mp4`);

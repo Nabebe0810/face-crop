@@ -94,6 +94,29 @@ function probe(file) {
   });
 }
 
+// yt-dlp は音声の形式を読み切れないと MKV を選ぶ（X・ニコニコなど）。MP4 に入る組み合わせなら、中身はそのままで MP4 に入れ替える
+async function finish(file, f) {
+  f.media = await probe(file);
+  const m = f.media;
+  if (!m || path.extname(file) !== '.mkv' || !['h264', 'hevc', 'av1'].includes(m.vcodec) || !['aac', 'mp3', undefined].includes(m.acodec)) return;
+  const mp4 = file.slice(0, -4) + '.mp4', part = file.slice(0, -4) + '.part.mp4';
+  const ok = await new Promise((done) => {
+    const p = spawn(tool('ffmpeg'), ['-loglevel', 'error', '-y', '-i', file, '-map', '0:v', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', part], { windowsHide: true, stdio: 'ignore' });
+    p.on('error', () => done(false));
+    p.on('close', (c) => done(c === 0));
+  });
+  const n = ok && await probe(part);
+  try {
+    // 入れ替えた物を読めたときだけ使う。だめなら MKV のまま残す
+    if (n && n.vcodec === m.vcodec && n.acodec === m.acodec && n.height === m.height && Math.abs(n.duration - m.duration) < 1) {
+      fs.renameSync(part, mp4);
+      fs.unlinkSync(file);
+      f.name = path.basename(mp4);
+      f.media = n;
+    } else fs.rmSync(part, { force: true });
+  } catch { /* 使用中なら MKV も残す */ }
+}
+
 function run(job) {
   job.state = 'running';
   const errors = [], probes = [];
@@ -114,7 +137,7 @@ function run(job) {
       const f = { title: d.title, name: path.basename(d.filepath), site: d.extractor_key, best: bestHeight(formats || [], d.format_id) };
       if (d.playlist_count > MAX_ITEMS) job.note = `${d.playlist_count} 本のうち、先頭の ${MAX_ITEMS} 本だけを保存します。`;
       job.files.push(f);
-      probes.push(probe(d.filepath).then((r) => { f.media = r; }));
+      probes.push(finish(d.filepath, f));
     } else if (l.startsWith('ERROR:')) errors.push(l.slice(6).trim());
   };
   lines(p.stdout, onLine);
