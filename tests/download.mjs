@@ -14,7 +14,8 @@ const out = path.join(tmp, '保存 先');
 const exe = (n) => (process.env.FC_BIN ? path.join(process.env.FC_BIN, n + (process.platform === 'win32' ? '.exe' : '')) : n);
 const ffIn = (cwd, ...a) => execFileSync(exe('ffmpeg'), ['-loglevel', 'error', '-y', ...a], { cwd }).toString().trim();
 const ff = (...a) => ffIn(tmp, ...a);
-const hash = (f, stream) => ff('-i', f, '-map', `0:${stream}:0`, '-c', 'copy', '-f', 'streamhash', '-');
+// 1 コマごとのデータの SHA-256 を並べる（入れ物しだいで変わる時刻や付帯情報は比べない）
+const hash = (f, stream) => ff('-i', f, '-map', `0:${stream}:0`, '-c', 'copy', '-f', 'framehash', '-').split(/\r?\n/).filter((l) => l && !l.startsWith('#')).map((l) => l.split(',')[5].trim()).join();
 let failed = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'OK  ' : 'NG  '}${name}${detail ? '：' + detail : ''}`); if (!ok) failed++; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,12 +59,6 @@ try {
   let f = j.files[0], file = f && path.join(out, f.name);
   check('最高画質：720p の VP9 を選ぶ', j.state === 'done' && f?.media?.height === 720 && f.media.vcodec === 'vp9' && f.media.acodec === 'aac', JSON.stringify(f || j));
   if (f) {
-    for (const [st, o] of [['v', high], ['a', sound]]) for (const c of ['copy', 'dec']) {
-      const g = (x) => ff('-i', x, '-map', `0:${st}:0`, ...(c === 'copy' ? ['-c', 'copy'] : []), '-f', 'framehash', '-').split('\n').filter((l) => !l.startsWith('#')).map((l) => l.split(',').slice(4).join(','));
-      const A = g(file), B = g(o); const bad = A.map((l, i) => i).filter((i) => A[i] !== B[i]);
-      console.log('DBG', st, c, A.length, B.length, 'diff', bad.length, bad.slice(0, 3).map((i) => A[i] + ' <> ' + B[i]).join(' | '));
-    }
-    for (const x of [file, high, sound]) console.log('DBG', execFileSync(exe('ffprobe'), ['-v', 'error', '-show_entries', 'stream=codec_name,profile,extradata_size,nb_read_packets', '-count_packets', '-of', 'compact', x]).toString());
     check('最高画質：映像のデータが元と同じ', hash(file, 'v') === hash(high, 'v'));
     check('最高画質：音声のデータが元と同じ', hash(file, 'a') === hash(sound, 'a'));
   }

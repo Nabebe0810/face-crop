@@ -15,7 +15,6 @@ jobs:
         shell: cmd
         run: download.bat -SetupOnly
       - name: 保存の確認
-        continue-on-error: true
         shell: pwsh
         run: |
           $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
@@ -37,7 +36,11 @@ jobs:
         continue-on-error: true
         run: |
           $b = "$env:LOCALAPPDATA\face-crop-downloader\bin"
-          foreach ($u in 'https://www.youtube.com/watch?v=aqz-KE-bpKQ','https://x.com/freethenipple/status/643211948184596480','https://www.nicovideo.jp/watch/sm9','https://vimeo.com/76979871','https://www.tiktok.com/@scout2015/video/6718335390845095173','https://www.dailymotion.com/video/x5kesuj','https://archive.org/details/BigBuckBunny_124','https://www.instagram.com/reel/Chunk8-jurw/','https://www.facebook.com/radiokicksfm/videos/3676516585958356/','https://www.bilibili.com/video/BV13x41117TL') {
+          foreach ($u in 'https://www.nicovideo.jp/watch/sm9','https://www.instagram.com/reel/Chunk8-jurw/') {
+            & "$b\yt-dlp.exe" --ignore-config -F $u 2>&1 | ForEach-Object { "$_" }
+            & "$b\yt-dlp.exe" --ignore-config -J $u 2>$null | ConvertFrom-Json -Depth 50 | % formats | % { "$($_.format_id) q=$($_.quality) lang=$($_.language) pref=$($_.preference) sp=$($_.source_preference) h=$($_.height) v=$($_.vcodec) a=$($_.acodec)" }
+          }
+          foreach ($u in 'https://x.com/captainamerica/status/719944021058060289','https://x.com/oshtru/status/1577855540407197696','https://x.com/i/web/status/910031516746514432','https://www.youtube.com/shorts/BGQWPY4IigY','https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy','https://www.twitch.tv/videos/6528877','https://streamable.com/dnd1','https://www.reddit.com/r/videos/comments/6rrwyj/that_small_heart_attack/','https://bsky.app/profile/blu3blue.bsky.social/post/3l4omssdl632g') {
             Write-Host "=== $u"
-            & "$b\yt-dlp.exe" --ignore-config --no-playlist -I 1:1 --js-runtimes "deno:$b\deno.exe" --ffmpeg-location $b -f 'bv*+ba/b' --merge-output-format mp4/mkv --download-sections '*0-5' --no-progress -o 't.%(extractor)s.%(ext)s' --print 'after_move:GOT %(resolution)s %(vcodec)s %(acodec)s max=%(formats.:.height)s' $u 2>&1 | Select-Object -Last 4 | ForEach-Object { "$_" }
+            & "$b\yt-dlp.exe" --ignore-config --no-playlist -I 1:1 --js-runtimes "deno:$b\deno.exe" --ffmpeg-location $b -f 'bv*+ba/b' --merge-output-format mp4/mkv --download-sections '*0-5' --no-progress -o 't.%(extractor)s.%(ext)s' --print 'after_move:GOT %(resolution)s %(vcodec)s %(acodec)s max=%(formats.:.height)s' $u 2>&1 | Select-Object -Last 2 | ForEach-Object { "$_" }
           }
