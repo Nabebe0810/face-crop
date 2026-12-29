@@ -58,6 +58,12 @@ try {
   let f = j.files[0], file = f && path.join(out, f.name);
   check('最高画質：720p の VP9 を選ぶ', j.state === 'done' && f?.media?.height === 720 && f.media.vcodec === 'vp9' && f.media.acodec === 'aac', JSON.stringify(f || j));
   if (f) {
+    for (const [st, o] of [['v', high], ['a', sound]]) for (const c of ['copy', 'dec']) {
+      const g = (x) => ff('-i', x, '-map', `0:${st}:0`, ...(c === 'copy' ? ['-c', 'copy'] : []), '-f', 'framehash', '-').split('\n').filter((l) => !l.startsWith('#')).map((l) => l.split(',').slice(4).join(','));
+      const A = g(file), B = g(o); const bad = A.map((l, i) => i).filter((i) => A[i] !== B[i]);
+      console.log('DBG', st, c, A.length, B.length, 'diff', bad.length, bad.slice(0, 3).map((i) => A[i] + ' <> ' + B[i]).join(' | '));
+    }
+    for (const x of [file, high, sound]) console.log('DBG', execFileSync(exe('ffprobe'), ['-v', 'error', '-show_entries', 'stream=codec_name,profile,extradata_size,nb_read_packets', '-count_packets', '-of', 'compact', x]).toString());
     check('最高画質：映像のデータが元と同じ', hash(file, 'v') === hash(high, 'v'));
     check('最高画質：音声のデータが元と同じ', hash(file, 'a') === hash(sound, 'a'));
   }

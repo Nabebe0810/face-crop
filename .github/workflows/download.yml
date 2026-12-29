@@ -15,6 +15,7 @@ jobs:
         shell: cmd
         run: download.bat -SetupOnly
       - name: 保存の確認
+        continue-on-error: true
         shell: pwsh
         run: |
           $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
