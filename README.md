@@ -1,7 +1,7 @@
 # 顔まわりトリミング
 
 X の画像をコピーして貼り付けると、顔を見つけ、顔と髪を欠かさず衣装が入らない範囲を自動で決めて切り抜く Web アプリ。
-処理はすべてブラウザの中で行う。サーバー・API・課金は無い（GitHub Pages の静的なファイルだけで動く）。
+画像と動画の処理はすべてブラウザの中で行う。サーバー・API・課金は無い（GitHub Pages の静的なファイルだけで動く。URL から動画を保存する機能だけは、自分の PC で小さなツールを動かす）。
 
 ## 使い方
 1. X で画像を右クリック →「画像をコピー」（スマホは長押し →「コピー」）。
@@ -41,7 +41,22 @@ MP4・MOV を開き、右のバーのつまみ（または映像の上の線）�
 - **切れる単位**：2px（インターレースは 4px）。
 - **非対応**：VP9・AV1、空間ビデオ、上下逆さま（180°・270° 回転）や左右反転で記録された動画、途中で大きさが変わる動画。上を切るときは HDR も非対応。HEVC はブラウザが再生できる環境だけ。
 
+## URL から動画を保存する（`download.html`・Windows）
+YouTube・X・ニコニコ動画・TikTok など、[yt-dlp が対応するサイト](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md)の動画を、URL を貼るだけで PC に保存する。GitHub Pages だけでは動かず、PC の中で動く小さなツール（`downloader/`）が要る。公開のサーバー・有料の API は使わない。
+
+1. リポジトリの ZIP を展開し、`download.bat` をダブルクリックする。初回だけ yt-dlp・FFmpeg・Deno を公式の配布元から取り、SHA-256 を照合する（置き場所は `%LOCALAPPDATA%\face-crop-downloader`。管理者の権限は不要）。
+2. 開いた画面に URL を貼ると、すぐ始まる。保存先は `ダウンロード\保存した動画`。
+3. 黒い窓を閉じると終わる。
+
+- **画質**：「最高画質」は、サイトが配る中でいちばん良い映像と音声を選び、再圧縮せずに 1 つのファイルに入れる。形式は動画しだいで MP4・MKV・WebM。「編集しやすい MP4」は H.264 を優先する（これも再圧縮なし。解像度は下がることがある）。保存した後に実際の解像度と形式を表示し、サイトにもっと上の解像度があれば知らせる。
+- **ログインが要る動画**：Firefox でそのサイトにログインし、「Firefox のログインを使う」をオンにする。Windows の Chrome・Edge はログイン情報を外のソフトに渡さない作りなので選べない。自動の取得を嫌うサイトでは、アカウントが制限されるおそれがある。
+- **保存できないもの**：DRM で保護された動画（Netflix・Amazon プライムビデオなど）、配信中のライブ。1 つの URL に動画が 21 本以上あるときは先頭の 20 本だけ。
+- **動かなくなったら**：サイトの仕様変更が多い。`download.bat` を開き直すと yt-dlp が最新（nightly）になる。
+- **安全**：`127.0.0.1` だけで待ち受け、ほかのサイトのページからの操作は断る。
+- **確認**：`node tests/download.mjs --ui`（yt-dlp・FFmpeg・Playwright が要る）。Windows での起動は GitHub Actions（`.github/workflows/download.yml`）で確かめる。
+
 ## ファイル
+- `download.html` `css/download.css` `js/download.js`：保存のページ。`download.bat` `downloader/`：PC で動かすツール
 - `video.html` `css/video.css` `js/video.js`：動画のページ。`js/mp4crop.js`：MP4 の書き換え（依存なし）。`js/reencode.js`：上を切るときの書き直し（`vendor/mediabunny.min.mjs` を使う）
 - `index.html` `css/` `js/`：アプリ本体（ビルド不要）
 - `vendor/`：MediaPipe・モデル・jpegtran（libjpeg-turbo 3.1.2 を Emscripten で WebAssembly に変換したもの）・JSZip。ライセンスは `vendor/LICENSES.md`

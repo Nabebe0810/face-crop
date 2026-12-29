@@ -1,0 +1,42 @@
+# 「保存」が Windows で動くかの確認。関係するファイルを変えた PR でだけ動く
+name: download
+on:
+  pull_request:
+    paths: ['download.bat', 'download.html', 'downloader/**', 'js/download.js', 'tests/download.mjs', '.github/workflows/download.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: 道具の取得と照合
+        shell: cmd
+        run: download.bat -SetupOnly
+      - name: 保存の確認
+        shell: pwsh
+        run: |
+          $env:FC_BIN = "$env:LOCALAPPDATA\face-crop-downloader\bin"
+          node tests/download.mjs
+      - name: 2 回目の起動（更新の確認と待ち受け）
+        shell: pwsh
+        env: { FC_NO_BROWSER: '1', FC_NO_PAUSE: '1' }
+        run: |
+          $p = Start-Process cmd -ArgumentList '/c', 'download.bat' -PassThru -NoNewWindow
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            try { if ((Invoke-RestMethod http://127.0.0.1:8765/api/jobs).app -eq 'face-crop-downloader') { $ok = $true; break } } catch {}
+          }
+          taskkill /PID $p.Id /T /F
+          if (-not $ok) { throw '起動しませんでした' }
+      - name: 実際のサイト（一時的な確認）
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $b = "$env:LOCALAPPDATA\face-crop-downloader\bin"
+          foreach ($u in 'https://www.youtube.com/watch?v=aqz-KE-bpKQ','https://x.com/freethenipple/status/643211948184596480','https://www.nicovideo.jp/watch/sm9','https://vimeo.com/76979871','https://www.tiktok.com/@scout2015/video/6718335390845095173','https://www.dailymotion.com/video/x5kesuj','https://archive.org/details/BigBuckBunny_124','https://www.instagram.com/reel/Chunk8-jurw/','https://www.facebook.com/radiokicksfm/videos/3676516585958356/','https://www.bilibili.com/video/BV13x41117TL') {
+            Write-Host "=== $u"
+            & "$b\yt-dlp.exe" --ignore-config --no-playlist -I 1:1 --js-runtimes "deno:$b\deno.exe" --ffmpeg-location $b -f 'bv*+ba/b' --merge-output-format mp4/mkv --download-sections '*0-5' --no-progress -o 't.%(extractor)s.%(ext)s' --print 'after_move:GOT %(resolution)s %(vcodec)s %(acodec)s max=%(formats.:.height)s' $u 2>&1 | Select-Object -Last 4 | ForEach-Object { "$_" }
+          }

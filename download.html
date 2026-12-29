@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>URL から動画を保存</title>
+<meta name="description" content="動画のページの URL を貼ると、画質と音質を落とさずにこの PC に保存します。">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/download.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <nav class="nav" aria-label="ページの切り替え"><a href="./">画像<small>顔まわりを切り抜く</small></a><a href="video.html">動画<small>上下を切る・音を消す</small></a><a href="download.html" aria-current="page">保存<small>URL から動画を保存</small></a></nav>
+  <h1>URL から動画を保存</h1>
+  <p class="lead">動画のページの URL を貼ると、すぐに保存が始まります。サイトが配っている中でいちばん良い映像と音声を、再圧縮せずにそのまま保存します。</p>
+</header>
+
+<main>
+  <section id="setup" class="controls" hidden>
+    <strong>このページは、Windows の PC で保存ツールを起動すると使えます。</strong>
+    <ol class="d-steps">
+      <li><a href="https://github.com/Nabebe0810/face-crop/archive/refs/heads/main.zip">ツール一式（ZIP）</a>をダウンロードし、右クリック →「すべて展開」。</li>
+      <li>中の <code>download.bat</code> をダブルクリック。初回だけ、必要な道具の取得に数分かかります。</li>
+      <li>自動で保存の画面が開きます。次からは <code>download.bat</code> を開くだけです。</li>
+    </ol>
+    <p class="sub">起動しているときは <a href="http://127.0.0.1:8765/download.html">保存の画面を開く</a></p>
+  </section>
+
+  <section id="app" hidden>
+    <form id="form" class="controls">
+      <textarea id="urls" rows="3" aria-label="動画の URL" placeholder="ここに URL を貼り付け（改行で何本でも）" autofocus></textarea>
+      <div class="opts">
+        <label>画質
+          <select id="mode">
+            <option value="best">最高画質</option>
+            <option value="h264">編集しやすい MP4（H.264）</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="firefox"> Firefox のログインを使う</label>
+        <button type="submit" id="go">保存する</button>
+      </div>
+      <p class="sub d-help" id="modeHelp"></p>
+    </form>
+    <p id="status" class="status" role="status"></p>
+    <div class="d-bar"><span class="sub">保存先：<span id="dir"></span></span><button type="button" id="open" class="ghost">フォルダを開く</button></div>
+    <div id="jobs"></div>
+    <p class="sub">見ているページからすぐ送るには、<a id="mark" class="d-mark" href="#">この動画を保存</a> をブックマークバーにドラッグしておき、動画のページで押します。<br>
+    保存した動画は自分で楽しむ範囲で使ってください。違法にアップロードされた物の保存や、サイトの規約に反する使い方はしないでください。</p>
+  </section>
+</main>
+
+<script type="module" src="js/download.js"></script>
+</body>
+</html>

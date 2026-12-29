@@ -1,0 +1,223 @@
+// 動画の保存ツールの本体。この PC の中だけで動く（127.0.0.1 で待ち受け、外からは届かない）。
+// 画面（download.html）を配り、受け取った URL を yt-dlp に渡す。Deno でも Node でも動く。依存なし。
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import process from 'node:process';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.FC_PORT || 8765);
+const OUT = process.env.FC_OUT || path.join(os.homedir(), 'Downloads', '保存した動画');
+const BIN = process.env.FC_BIN || '';
+const WIN = process.platform === 'win32';
+const MAX_RUNNING = 2; // 同時に進める本数（増やすとサイト側に止められやすい）
+const MAX_ITEMS = 20; // 1 つの URL に複数の動画があるときの上限
+const HOME = `http://127.0.0.1:${PORT}/download.html`;
+const HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
+const tool = (name) => (BIN ? path.join(BIN, name + (WIN ? '.exe' : '')) : name);
+
+// ---- yt-dlp の呼び出し ----
+const FIELDS = 'title,id,extractor_key,filepath,playlist_count';
+function args(job) {
+  const a = ['--ignore-config', '--encoding', 'utf-8', '--no-playlist', '-I', `1:${MAX_ITEMS}`, '--match-filters', '!is_live',
+    '--no-simulate', '--newline', '--progress', '--progress-delta', '0.5', '-N', '4', '--windows-filenames',
+    '--progress-template', 'download:FCP %(progress.{status,downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta})j %(info.{vcodec,acodec,title})j',
+    '--print', `before_dl:FCT %(title)j`,
+    '--print', `after_move:FCD %(.{${FIELDS}})j %(formats.:.height)j`,
+    '-P', OUT];
+  if (BIN) a.push('--ffmpeg-location', BIN, '--js-runtimes', `deno:${tool('deno')}`);
+  // どちらの選び方でも、映像と音声は届いたデータをそのまま箱に入れるだけで、再圧縮しない
+  if (job.mode === 'h264') a.push('-S', 'vcodec:h264,lang,quality,res,fps,hdr:12,acodec:aac', '--merge-output-format', 'mp4/mkv', '-o', '%(title).120B [%(id)s] (H264).%(ext)s');
+  else a.push('-f', 'bv*+ba/b', '--merge-output-format', 'mp4/mkv', '-o', '%(title).120B [%(id)s].%(ext)s');
+  if (job.firefox) a.push('--cookies-from-browser', 'firefox');
+  a.push('--', job.url);
+  return a;
+}
+
+const HINTS = [
+  [/DRM/i, 'コピー防止（DRM）で保護された動画なので、保存できません。'],
+  [/could not find firefox|firefox.*(cookies|profile)/i, 'この PC の Firefox にログインの情報が見つかりません。Firefox でサイトにログインしてから試してください。'],
+  [/log ?in|sign in|cookies|authenticat|account|members-only|age-restricted|confirm your age/i, 'ログインが必要か、サイトに自動の取得を止められています。Firefox でそのサイトにログインし、「Firefox のログインを使う」をオンにして試してください。'],
+  [/private|unavailable|removed|deleted|not exist|HTTP Error 404/i, '動画が非公開か、削除されています。'],
+  [/not available (in|from) your|geo.?restrict/i, 'この地域からは見られない動画です。'],
+  [/Unsupported URL/i, 'このページの動画には対応していません。動画の個別ページの URL か確かめてください。'],
+  [/No video|no media/i, 'このページに動画が見つかりません。'],
+  [/No space left|Errno 28/i, 'ディスクの空きが足りません。'],
+  [/getaddrinfo|resolve|timed out|Connection|HTTP Error (403|429|5\d\d)/i, 'サイトにつながらないか、一時的に拒まれました。少し待って試し、続くときはツールを起動し直してください（起動時に最新になります）。'],
+];
+const hint = (e) => (HINTS.find(([r]) => r.test(e)) || [, '保存できませんでした。ツールを起動し直して（起動時に最新になります）、もう一度試してください。'])[1];
+
+const jobs = [];
+let seq = 0;
+
+function lines(stream, fn) {
+  let buf = '';
+  stream.setEncoding('utf8');
+  stream.on('data', (d) => { buf += d; const p = buf.split(/\r?\n/); buf = p.pop(); p.forEach(fn); });
+  stream.on('end', () => { if (buf) fn(buf); });
+}
+// 「印 JSON JSON」の行を読む（JSON の間は空白 1 つ）
+function twoJson(s) {
+  for (let i = s.indexOf(' '); i > 0; i = s.indexOf(' ', i + 1)) {
+    try { return [JSON.parse(s.slice(0, i)), JSON.parse(s.slice(i + 1))]; } catch { /* 文字列の中の空白 */ }
+  }
+  return [null, null];
+}
+
+// 保存できたファイルを実際に読み、解像度と形式を確かめる
+function probe(file) {
+  return new Promise((done) => {
+    let out = '';
+    const p = spawn(tool('ffprobe'), ['-v', 'error', '-of', 'json', '-show_streams', '-show_format', file], { windowsHide: true });
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => done(null));
+    p.on('close', () => {
+      try {
+        const j = JSON.parse(out);
+        const v = j.streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+        const a = j.streams.find((s) => s.codec_type === 'audio');
+        const [n, d] = (v?.avg_frame_rate || '0/1').split('/').map(Number);
+        done({ width: v?.width, height: v?.height, fps: d ? Math.round((n / d) * 100) / 100 : 0, vcodec: v?.codec_name, acodec: a?.codec_name,
+          abitrate: Number(a?.bit_rate) || 0, size: Number(j.format.size), duration: Number(j.format.duration) });
+      } catch { done(null); }
+    });
+  });
+}
+
+function run(job) {
+  job.state = 'running';
+  const errors = [], probes = [];
+  let ended = false;
+  const p = spawn(tool('yt-dlp'), args(job), { windowsHide: true, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'] });
+  job.proc = p;
+  const onLine = (l) => {
+    if (l.startsWith('FCP ')) {
+      const [g, i] = twoJson(l.slice(4));
+      if (!g) return;
+      const total = g.total_bytes || g.total_bytes_estimate || 0;
+      job.progress = { part: i?.vcodec === 'none' ? '音声' : i?.acodec === 'none' ? '映像' : '動画', done: g.downloaded_bytes || 0, total, speed: g.speed || 0, finished: g.status === 'finished' };
+    } else if (l.startsWith('FCT ')) {
+      try { job.title = JSON.parse(l.slice(4)); } catch { /* 題名が無くても続ける */ }
+    } else if (l.startsWith('FCD ')) {
+      const [d, heights] = twoJson(l.slice(4));
+      if (!d?.filepath) return;
+      const f = { title: d.title, name: path.basename(d.filepath), site: d.extractor_key, best: Math.max(0, ...(heights || []).filter(Number)) };
+      if (d.playlist_count > MAX_ITEMS) job.note = `${d.playlist_count} 本のうち、先頭の ${MAX_ITEMS} 本だけを保存します。`;
+      job.files.push(f);
+      probes.push(probe(d.filepath).then((r) => { f.media = r; }));
+    } else if (l.startsWith('ERROR:')) errors.push(l.slice(6).trim());
+  };
+  lines(p.stdout, onLine);
+  lines(p.stderr, onLine);
+  const end = async (code, err) => {
+    if (ended) return;
+    ended = true;
+    if (err) errors.push(String(err.message || err));
+    await Promise.all(probes);
+    job.proc = null;
+    job.progress = null;
+    if (job.state !== 'canceled') {
+      if (code !== 0 || !job.files.length) {
+        job.detail = errors.join('\n').slice(0, 2000);
+        job.error = errors.length ? hint(job.detail) : '保存できる動画がありませんでした（配信中のライブは、終わってから試してください）。';
+      }
+      job.state = !job.error ? 'done' : job.files.length ? 'partial' : 'error';
+    }
+    next();
+  };
+  p.on('error', (e) => end(-1, e));
+  p.on('close', (c) => end(c));
+}
+
+function next() {
+  while (jobs.filter((j) => j.proc).length < MAX_RUNNING) {
+    const j = jobs.find((x) => x.state === 'waiting');
+    if (!j) return;
+    run(j);
+  }
+}
+
+function kill(p) {
+  if (WIN) spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => p.kill());
+  else try { process.kill(-p.pid, 'SIGTERM'); } catch { p.kill(); }
+}
+
+function open(target) {
+  const [cmd, a] = WIN ? ['explorer.exe', [target]] : process.platform === 'darwin' ? ['open', [target]] : ['xdg-open', [target]];
+  spawn(cmd, a, { stdio: 'ignore', detached: true }).on('error', () => {}).unref();
+}
+
+// ---- 画面とのやりとり ----
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.task': 'application/octet-stream', '.tflite': 'application/octet-stream' };
+const PUBLIC = /^\/(?:[\w-]+\.(?:html|svg|webmanifest)|(?:css|js|vendor)\/[\w./-]+)$/;
+
+function send(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+async function body(req) {
+  let s = '';
+  for await (const c of req) { s += c; if (s.length > 1e5) throw new Error('長すぎます'); }
+  return JSON.parse(s || '{}');
+}
+function parseUrls(text) {
+  const found = String(text || '').match(/https?:\/\/[^\s"'<>「」（）、。]+/g) || [];
+  return [...new Set(found.filter((u) => { try { return !!new URL(u).hostname; } catch { return false; } }))];
+}
+
+async function handle(req, res) {
+  // ほかのサイトのページから操作されないよう、宛先と送り元がこのツール自身のときだけ受ける
+  if (!HOSTS.includes(req.headers.host)) return send(res, 403, { error: 'forbidden' });
+  const { pathname } = new URL(req.url, HOME);
+  if (req.method === 'POST') {
+    if (!HOSTS.some((h) => req.headers.origin === `http://${h}`) || !/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 403, { error: 'forbidden' });
+    const b = await body(req);
+    if (pathname === '/api/jobs') {
+      const urls = parseUrls(b.text).slice(0, 50);
+      if (!urls.length) return send(res, 400, { error: 'URL が見つかりません。https:// から始まる URL を貼ってください。' });
+      for (const url of urls) {
+        const job = { id: ++seq, url, mode: b.mode === 'h264' ? 'h264' : 'best', firefox: b.firefox === true, state: 'waiting', title: '', files: [], progress: null, error: '', detail: '', note: '', proc: null };
+        jobs.push(job);
+      }
+      next();
+      return send(res, 200, { added: urls.length });
+    }
+    if (pathname === '/api/cancel') {
+      const j = jobs.find((x) => x.id === b.id);
+      if (j && ['waiting', 'running'].includes(j.state)) { j.state = 'canceled'; if (j.proc) kill(j.proc); }
+      return send(res, 200, {});
+    }
+    if (pathname === '/api/open') { fs.mkdirSync(OUT, { recursive: true }); open(OUT); return send(res, 200, {}); }
+    return send(res, 404, { error: 'not found' });
+  }
+  if (req.method !== 'GET') return send(res, 405, { error: 'method' });
+  if (pathname === '/api/jobs') return send(res, 200, { app: 'face-crop-downloader', dir: OUT, jobs: jobs.map(({ proc, ...j }) => j).reverse() });
+  const rel = pathname === '/' ? '/index.html' : pathname;
+  const file = path.join(ROOT, rel);
+  if (!PUBLIC.test(rel) || rel.includes('..') || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, { error: 'not found' });
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  fs.createReadStream(file).pipe(res);
+}
+
+const show = () => { if (!process.env.FC_NO_BROWSER) open(HOME); };
+const server = http.createServer((req, res) => handle(req, res).catch((e) => { if (!res.headersSent) send(res, 400, { error: e.message }); else res.end(); }));
+server.on('error', async (e) => {
+  if (e.code === 'EADDRINUSE') {
+    const j = await fetch(`http://127.0.0.1:${PORT}/api/jobs`).then((r) => r.json()).catch(() => null);
+    if (j?.app === 'face-crop-downloader') { console.log('すでに起動しています。画面を開きます。'); show(); setTimeout(() => process.exit(0), 500); return; }
+    console.error(`ポート ${PORT} をほかのソフトが使っています。`);
+  } else console.error(e.message);
+  process.exit(1);
+});
+server.listen(PORT, '127.0.0.1', () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  console.log(`動画の保存ツールを起動しました：${HOME}\n保存先：${OUT}\nこの窓を閉じると終わります。`);
+  show();
+});
+function quit() { for (const j of jobs) if (j.proc) kill(j.proc); setTimeout(() => process.exit(0), 200); }
+process.on('SIGINT', quit);
+if (!WIN) process.on('SIGTERM', quit);
